@@ -1,0 +1,115 @@
+J = 0.0025;   % kg·m² (wrist inertia)
+b = 0.03;     % N·m·s/rad (viscous damping)
+
+A = [0 1;
+    0 -b/J];
+
+B = [0;
+     1/J];
+
+C = [1 0];
+
+D = zeros(1);
+
+% Create your state space system
+
+
+% create torque references (tau), and call lsim to simulate. 
+
+t = (0:0.01:15);
+t_voluntary = 0.1 * sin(0.5*t);
+t_tremor = zeros(t);
+for i = t_tremor
+    t_tremor(i) = generate_parkinson_tremor();
+end
+tau = t_voluntary + t_tremor;
+U = tau;
+sys = ss(A, B, C, D);
+[Y, T, X] = lsim(sys, U, t);
+
+sys_voluntary = ss(A, B, C, D);
+[Y_voluntary, T_voluntary, X_voluntary] = lsim(sys_voluntary, t_voluntary, t);
+% plot the joint positions and velocities, and animate the system
+figure(1); clf;
+plot(t, Y(:,1));
+title("Pos");
+xlabel("Time (s)");
+ylabel("Angle (rad)");
+legend("Joint 1");
+figure(2); clf;
+plot(t, X(:,2));
+title("Vel");
+xlabel("Time (s)");
+ylabel("Angle (rad/s)");
+legend("Joint 1");
+figure(3); clf;
+plot(t, tau);
+title("Torque")
+
+PROJECTanimate_1DoF(t, Y(:,1), 1);
+
+function torque_seq = generate_parkinson_tremor()
+% Parameters
+episode_length = 300;                           % Number of time steps
+dt = 1 / 40;                                    % Time step (40 Hz sample rate)
+tremor_magnitude = 1.0;                         % Magnitude multiplier
+first_harmonics_interval = [4, 6];              % First harmonic frequency band (Hz)
+second_harmonics_interval = [8, 10];            % Second harmonic frequency band (Hz)
+
+% Wrist index is the 6th/7th element in the original 7-DoF array.
+% The original maximum torque scaling factor for the wrist is 0.5 Nm.
+wrist_max_torque = 0.5 * tremor_magnitude;
+
+%% 1. Generate Tremor Frequencies and Waves
+% Select random uniform frequencies within the given bands
+first_frequency = unifrnd(first_harmonics_interval(1), first_harmonics_interval(2));
+second_frequency = unifrnd(second_harmonics_interval(1), second_harmonics_interval(2));
+
+% Generate baseline white noise
+white_noise = rand(1, episode_length) * 0.001;
+
+% Time vector
+generated_time_steps = linspace(0, episode_length * dt, episode_length);
+
+% Core sine waves
+first_wave = sin(2 * pi * first_frequency * generated_time_steps);
+second_wave = sin(2 * pi * second_frequency * generated_time_steps);
+
+%% 2. Generate Tremor Amplitudes (dB to linear scale translation)
+ampl_1 = 10 ^ (unifrnd(-5, 0) / 20);
+ampl_2 = 10 ^ (unifrnd(-20, -10) / 20);
+
+%% 3. Combine Components to Create Wrist Flexion Torque
+% Aggregate the signal components
+generated_signal = ampl_1 * first_wave + ampl_2 * second_wave + white_noise;
+
+% Normalize the signal strictly between -1 and 1
+min_sig = min(generated_signal);
+max_sig = max(generated_signal);
+normalized_signal = -1 + 2 * (generated_signal - min_sig) / (max_sig - min_sig);
+
+% Handle potential NaNs or Infs (equivalent to np.nan_to_num)
+normalized_signal(isnan(normalized_signal) | isinf(normalized_signal)) = 0;
+
+% Apply maximum wrist joint torque limits
+torque_seq = normalized_signal * wrist_max_torque;
+
+% Randomly invert direction per timestep to simulate direction shifts
+% (Matches: torque_sequence *= np.random.choice([-1, 1], size=shape))
+direction_shift = randi([0, 1], 1, episode_length) * 2 - 1; % Array of -1 and 1
+torque_seq = torque_seq .* direction_shift;
+
+%% 4. Plotting the resulting Torque Sequence
+figure;
+plot(generated_time_steps, torque_seq, 'LineWidth', 1.5, 'Color', [0.85 0.33 0.1]);
+title('Generated Parkinson''s Wrist Flexion Tremor Torque');
+xlabel('Time (seconds)');
+ylabel('Torque (Nm)');
+grid on;
+end
+
+% Helper function if unifrnd is unavailable (Statistics Toolbox missing)
+% replaces: unifrnd(a, b) -> a + (b - a) * rand()
+function val = unifrnd(low, high)
+val = low + (high - low) * rand();
+end

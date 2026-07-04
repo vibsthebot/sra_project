@@ -1,47 +1,74 @@
 clc; clear; close all;
 
 % =========================
-% Physical Arm Parameters
+% Parameters
 % =========================
 L1 = 1.0;
 
-% =========================
-% Define desired function
-% =========================
-theta_d = @(t) 0.5 * sin(2 * pi * 0.5 * t);
-% =========================
-% Time Setup (Synchronized)
-% =========================
-dt = 1/40;          % Timestep (40 Hz)
-T = 8;              % Total duration (changed to 8s to match original intent)
-t = (0:dt:T)';      % Column vector for time
+dt = 1/60;
+T = 8;
+t = (0:dt:T)';
+N = length(t);
+
+I = 1;     % inertia
+b = 0.5;   % damping
 
 % =========================
-% Sample the function with Tremor
+% Base trajectory (clean intent)
 % =========================
-% Fixed: Passed 'theta_d' instead of 'f_base'
-theta_tremor = addTremor(theta_d, dt, T, [4 6], [8 10], 0.05);
+theta_base = @(t) 0.8*sin(0.5*t) + 0.3*sin(2*t);
 
-% Ensure it's a column vector for the animation function
-theta_tremor = theta_tremor(:); 
-
-figure('Name', 'Trajectory Comparison', 'Color', 'w');
-plot(t, theta_d(t), 'k--', 'LineWidth', 2); % Clean reference signal
-hold on;
-plot(t, theta_tremor, 'r', 'LineWidth', 1);  % Noisy tremor signal
-hold off;
-
-grid on;
-xlabel('Time (seconds)');
-ylabel('Angle \theta (rad)');
-title('Desired Trajectory vs. Simulated Tremor');
-legend('Desired (\theta_d)', 'With Tremor (\theta_{tremor})', 'Location', 'best');
 % =========================
-% Animate
+% Tremor signal (from your addTremor)
 % =========================
-% Fixed: Changed 'theta1' to 'theta_tremor' to actually show the tremor
-PROJECTanimate_1DoF(t, theta_tremor, L1, ...
+tremor_signal = addTremor(theta_base, dt, T, [4 6], [8 10], 0.1);
+
+tremor_signal = tremor_signal(:);
+
+% =========================
+% CONTROL (optional but needed if you want tracking)
+% =========================
+Kp = 60;
+Kd = 12;
+
+theta = zeros(N,1);
+theta_dot = zeros(N,1);
+
+% =========================
+% MAIN DYNAMICS LOOP (THIS is where torque happens)
+% =========================
+for k = 1:N-1
+
+    tk = t(k);
+
+    % desired clean trajectory (what you ACTUALLY want)
+    theta_ref = theta_base(tk);
+
+    theta_ref_next = theta_base(tk + dt);
+    theta_ref_dot = (theta_ref_next - theta_ref)/dt;
+
+    % error
+    e = theta_ref - theta(k);
+    e_dot = theta_ref_dot - theta_dot(k);
+
+    % control torque
+    tau_control = Kp*e + Kd*e_dot;
+
+    % tremor torque (now treated as disturbance force)
+    tau_tremor = tremor_signal(k);
+
+    % dynamics
+    theta_ddot = (tau_control + tau_tremor - b*theta_dot(k)) / I;
+
+    theta_dot(k+1) = theta_dot(k) + theta_ddot*dt;
+    theta(k+1) = theta(k) + theta_dot(k)*dt;
+
+end
+
+% =========================
+% Animate RESULT (NOT theta_d anymore)
+% =========================
+PROJECTanimate_1DoF(t, theta, L1, ...
     'Speed', 1.0, ...
     'Trail', true, ...
-    'Title', '1-DoF Function Tracking (With Tremor)');
-
+    'Title', 'Torque-Based System with Tremor Disturbance');
