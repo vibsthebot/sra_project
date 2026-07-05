@@ -5,7 +5,8 @@ k = 0.15;     % N·m/rad (ADD STIFFNESS - adjust this value to control return fo
 
 A = [0 1; -k/J -b/J]; % Note the new -k/J term here
 B = [0; 1/J];
-C = [1 0];D = zeros(1);
+C = [1 0];
+D = zeros(1);
 
 % Simulation Time
 T = 15;
@@ -18,6 +19,17 @@ max_torque = 0.5;
 t_voluntary = generate_regular_oscillation(t, f_oscillation, max_torque);
 t_tremor = generateWristTremor(t, 1.0); % Call the 1-DoF function
 tau = t_voluntary + t_tremor;
+
+tau_voluntary.time = t;
+tau_voluntary.signals.values = t_voluntary(:);
+tau_voluntary.signals.dimensions = 1;
+tau_tremor.time = t;
+tau_tremor.signals.values = t_tremor(:);
+tau_tremor.signals.dimensions = 1;
+
+tau_in.time = t;
+tau_in.signals.values = tau(:);
+tau_in.signals.dimensions = 1;
 
 % Simulate State-Space Systems
 sys = ss(A, B, C, D);
@@ -55,8 +67,8 @@ xlabel("Time (s)");
 ylabel("Torque (Nm)");
 grid on;
 
-PROJECTanimate_1DoF(t, Y(:,1), 1); % Uncomment if you have this function available
-PROJECTanimate_1DoF(t, Y_voluntary(:,1), 1); % Uncomment if you have this function available
+PROJECTanimate_1DoF(t, Y(:,1), 1);
+PROJECTanimate_1DoF(t, Y_voluntary(:,1), 1);
 
 function torque_seq = generate_regular_oscillation(t, f, tau_max)
 % Inputs:
