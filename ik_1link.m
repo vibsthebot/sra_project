@@ -6,6 +6,8 @@ function theta1 = ik_1link(x, y, L1)
 
 r = sqrt(x^2 + y^2);
 
+% adding tolerance & warning message because point may not be reachable
+
 tol = 1e-6;
 if abs(r - L1) > tol
     warning('ik_1link:unreachable', ...
@@ -15,6 +17,8 @@ if abs(r - L1) > tol
         x, y, r, L1);
 end
 
-theta1 = atan2(y, x);
+theta1 = atan2(y, x); 
+% inverse kinematics - atan2 function gives the angle between x-axis and 
+% given (x,y) point so since only 1 DoF, the arm can automatically go there
 
 end
