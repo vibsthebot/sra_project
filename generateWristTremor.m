@@ -46,8 +46,8 @@ function torque_seq = generateWristTremor(t_vector, tremor_magnitude)
     % This is the same as the Python reference: each sample independently
     % gets +1 or -1, which will make the output look noisy/jagged rather
     % than a clean oscillation. Kept intentionally to match the paper.
-    direction_shift = randi([0, 1], size(torque_seq)) * 2 - 1;
-    torque_seq = torque_seq .* direction_shift;
+    % direction_shift = randi([0, 1], size(torque_seq)) * 2 - 1;
+    % torque_seq = torque_seq .* direction_shift;
 end
 
 function val = unifrnd(low, high)
