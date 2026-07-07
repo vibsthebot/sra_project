@@ -24,9 +24,13 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             ObservationInfo.Name = 'observations';
             ObservationInfo.Description = 'theta, theta_dot, theta_ref, theta_ref_dot';
 
+            % adjust (put our real values in) following 2 lines in order for normalization in Agent file to work
+            % ObservationInfo.LowerLimit = [-pi; -10; -pi; -10];
+            % ObservationInfo.UpperLimit = [pi; 10; pi; 10];
+
             ActionInfo = rlNumericSpec([1 1], 'LowerLimit', -tauMax, 'UpperLimit', tauMax);
             ActionInfo.Name = 'joint torque';
-            
+
             this = this@rl.env.MATLABEnvironment(ObservationInfo, ActionInfo); % initializing the environment
             this.TauMax = tauMax;
         end

@@ -36,13 +36,16 @@ env = deepRLEnvironment();
 env.ReferenceTrajectory = @(t) interp1(t_data, theta_base_vals, t);   % <-- CHANGED: clean trajectory, agent tracks this
 env.TremorSignal = tau_tremor_signal;                                  % <-- CHANGED: torque disturbance, not angle data
 
-%% 3. Validate before doing anything else
+%% 3. Validate the environment
 validateEnvironment(env)
 
-%% 4. Create the TD3 agent (next step)
-% actor = ...
-% critic = ...
-% agent = rlTD3Agent(...)
+%% 4. Create the TD3 agent
+agent = TD3AgentdeepRL(env);
+
+%% Sanity Check
+obs = reset(env);
+action = getAction(agent, {obs});
+disp(action)
 
 %% 5. Train
 % trainOpts = rlTrainingOptions(...)
