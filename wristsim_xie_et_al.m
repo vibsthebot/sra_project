@@ -100,6 +100,7 @@ grid on;
 xlabel('Time (s)'); ylabel('\theta (rad)');
 title('Wrist Angle Response: With vs Without Tremor');
 legend('Without tremor (voluntary only)', 'With tremor', 'Location', 'best');
+arm1dof_sim(t_notr, theta_notr, t_trem, theta_trem);
 
 figure('Name','Applied torques','Color','w');
 plot(t_trem, arrayfun(tau_v, t_trem), 'LineWidth', 1.2); hold on;
@@ -129,15 +130,10 @@ grid on;
 xlabel('Frequency (Hz)'); ylabel('|\Theta(f)|');
 title('Spectrum of \theta(t): With vs Without Tremor');
 legend('Without tremor', 'With tremor', 'Location', 'best');
-xline(f_t_hz(1), 'r--'); xline(f_t_hz(2), 'r--');
+xline(f_t_hz(1), 'r--'); xline(f_t_hz(2), 'r--'); xline(0.5, 'r--')
 % timeseries objects
 tau_v_full     = arrayfun(tau_v, Ts);
 tau_total_full = tau_v_full + arrayfun(tau_t, Ts);
-
-figure(7); clf;
-plot(Ts, tau_v_full);
-hold on;
-plot(Ts, tau_total_full);
  
 % Simulink "From Workspace" structs (Format = Structure)
 voluntary_torque_simin.time            = Ts;
