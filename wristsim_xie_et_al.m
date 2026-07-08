@@ -130,7 +130,27 @@ xlabel('Frequency (Hz)'); ylabel('|\Theta(f)|');
 title('Spectrum of \theta(t): With vs Without Tremor');
 legend('Without tremor', 'With tremor', 'Location', 'best');
 xline(f_t_hz(1), 'r--'); xline(f_t_hz(2), 'r--');
+% timeseries objects
+tau_v_full     = arrayfun(tau_v, Ts);
+tau_total_full = tau_v_full + arrayfun(tau_t, Ts);
 
+figure(7); clf;
+plot(Ts, tau_v_full);
+hold on;
+plot(Ts, tau_total_full);
+ 
+% Simulink "From Workspace" structs (Format = Structure)
+voluntary_torque_simin.time            = Ts;
+voluntary_torque_simin.signals.values  = tau_v_full(:);
+voluntary_torque_simin.signals.dimensions  = 1;
+
+size(tau_v_full)
+size(Ts)
+total_torque_simin.time            = Ts;
+total_torque_simin.signals.values  = tau_total_full(:);
+total_torque_simin.signals.dimensions  = 1;
+
+ 
 fprintf('Simulation complete: two runs of the wrist plant model (Eq. 2), no control applied.\n');
 fprintf('  Case 1: with tremor torque (tau_t active)\n');
 fprintf('  Case 2: without tremor torque (voluntary motion only)\n');
