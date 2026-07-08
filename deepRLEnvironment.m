@@ -35,16 +35,16 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
     end
     methods
         function this = deepRLEnvironment()
-            tauMax = 50;
+            tauMax = 50; % TODO: 50 is way too high, need to find a reasonable actuator
             nObs = 4;   % [theta, theta_dot, theta_ref, theta_ref_dot]
 
             ObservationInfo = rlNumericSpec([nObs 1]);
             ObservationInfo.Name = 'observations';
             ObservationInfo.Description = 'theta, theta_dot, theta_ref, theta_ref_dot';
 
-            % Bounds needed for TD3 'rescale-zero-one' normalization to work
-            ObservationInfo.LowerLimit = [-pi; -10; -pi; -10];
-            ObservationInfo.UpperLimit = [pi; 10; pi; 10];
+            % TODO: Bounds needed for TD3 'rescale-zero-one' normalization to work
+            % ObservationInfo.LowerLimit = [-pi; -10; -pi; -10];
+            % ObservationInfo.UpperLimit = [pi; 10; pi; 10];
 
             ActionInfo = rlNumericSpec([1 1], 'LowerLimit', -tauMax, 'UpperLimit', tauMax);
             ActionInfo.Name = 'joint torque';
