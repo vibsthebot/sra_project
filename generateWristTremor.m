@@ -48,6 +48,8 @@ function torque_seq = generateWristTremor(t_vector, tremor_magnitude)
     % than a clean oscillation. Kept intentionally to match the paper.
     % direction_shift = randi([0, 1], size(torque_seq)) * 2 - 1;
     % torque_seq = torque_seq .* direction_shift;
+    % I commented this out, as for some reason this makes the tremor motion
+    % settle around 1-2 Hz instead of 4-8 Hz
 end
 
 function val = unifrnd(low, high)

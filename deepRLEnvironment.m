@@ -1,16 +1,34 @@
 classdef deepRLEnvironment < rl.env.MATLABEnvironment
     properties
-    % Physical parameters (fill in the actual values)
-        I = 0.05          % moment of inertia of the joint/link
-        b = 0.1          % damping coefficient
-        K = 1.0          % <-- ADDED: joint stiffness (placeholder value)
-        dt = 0.01       % simulation timestep
-        TauMax = 50     % max actuator torque
+    % Physical parameters -- wrist plant model, Eq. (2):
+    %   J*thetaddot + 0.5*m*g*l*cos(theta) + tau_p = tau_t(t) + tau_v(t) + tau_control
+    %   tau_p = k0*thetadot + k1*theta + k2*[exp(k3*theta) - 1]
+        m  = 0.40      % effective hand mass [kg]
+        l  = 0.08      % effective moment arm to hand CoM [m]
+        g  = 9.81      % gravity [m/s^2]
+        J  = 0.008     % wrist+hand inertia [kg*m^2]
+        k0 = 0.015     % viscous damping coefficient [N*m*s/rad]
+        k1 = 0.35      % linear elastic stiffness [N*m/rad]
+        k2 = 0.08      % nonlinear (soft-tissue stiffening) coefficient [N*m]
+        k3 = 4.0       % nonlinear stiffening rate [1/rad]
+
+        dt = 0.01       % RL step size (agent decision rate)
+        TauMax = 50     % max assistive/control actuator torque
+
     % RL state
         theta
         theta_dot
-        ReferenceTrajectory   % function handle or data, e.g. theta_base(t)
-        TremorSignal          % vector or function of tremor disturbance
+        ReferenceTrajectory   % desired clean trajectory theta_ref(t) -- ideally the
+                              % voluntary-only ("no tremor") plant response, i.e.
+                              % theta_notr(t) from the reference script, NOT an
+                              % arbitrary sin(t) placeholder, so it's consistent
+                              % with these same nonlinear dynamics.
+        VoluntaryTorque       % tau_v(t): exogenous voluntary-motion torque, function handle
+        TremorSignal          % tau_t(t): tremor disturbance torque, function handle
+                              % (interpolant built on ITS OWN native sampling grid,
+                              % e.g. 40 Hz -- do NOT resample/regenerate it on this
+                              % env's fine 0.01 s grid, that spreads its energy out
+                              % of the 4-8 Hz tremor band; see notes below)
         CurrentTime = 0
         StepCount = 0
         MaxSteps = 1000       % episode length
@@ -24,9 +42,9 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             ObservationInfo.Name = 'observations';
             ObservationInfo.Description = 'theta, theta_dot, theta_ref, theta_ref_dot';
 
-            % adjust (put our real values in) following 2 lines in order for normalization in Agent file to work
-            % ObservationInfo.LowerLimit = [-pi; -10; -pi; -10];
-            % ObservationInfo.UpperLimit = [pi; 10; pi; 10];
+            % Bounds needed for TD3 'rescale-zero-one' normalization to work
+            ObservationInfo.LowerLimit = [-pi; -10; -pi; -10];
+            ObservationInfo.UpperLimit = [pi; 10; pi; 10];
 
             ActionInfo = rlNumericSpec([1 1], 'LowerLimit', -tauMax, 'UpperLimit', tauMax);
             ActionInfo.Name = 'joint torque';
@@ -35,23 +53,33 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             this.TauMax = tauMax;
         end
 
-        function [nextObs, reward, isDone, info] = step(this, action) % step function called every timestep - takes in the torque (action) and outputs the 4 things
+        function [nextObs, reward, isDone, info] = step(this, action)
             info = [];
-        % Clip action to valid torque range (safety) - so agent doesn't
-        % exceed the torque limit
+
+        % Clip action to valid torque range (safety)
             tau_control = max(min(action, this.TauMax), -this.TauMax);
 
-        % Reference trajectory at current time to estimate
-        % desired velocity
+        % Reference trajectory at current time, for tracking error / obs
             theta_ref = this.ReferenceTrajectory(this.CurrentTime);
             theta_ref_next = this.ReferenceTrajectory(this.CurrentTime + this.dt);
             theta_ref_dot = (theta_ref_next - theta_ref) / this.dt;
 
-        % gets the tremor disturbance torque at the current step
-            tau_tremor = this.TremorSignal(this.StepCount + 1);
+        % Exogenous torques evaluated at the continuous current time
+        % (both are function handles/interpolants, matching how tau_v and
+        % tau_t are defined in the wrist-plant reference script -- NOT
+        % indexed by discrete step count)
+            tau_v = this.VoluntaryTorque(this.CurrentTime);
+            tau_t = this.TremorSignal(this.CurrentTime);
 
-        % Dynamics (now includes stiffness term K, matching I*q_ddot + D*q_dot + K*q = tau)
-            theta_ddot = (tau_control + tau_tremor - this.b*this.theta_dot - this.K*this.theta) / this.I;   % <-- CHANGED: added -this.K*this.theta
+        % Wrist plant dynamics, Eq. (2):
+        %   J*thetaddot + 0.5*m*g*l*cos(theta) + tau_p = tau_t + tau_v + tau_control
+        %   tau_p = k0*thetadot + k1*theta + k2*(exp(k3*theta) - 1)
+            tau_p = this.k0*this.theta_dot + this.k1*this.theta ...
+                    + this.k2*(exp(this.k3*this.theta) - 1);
+
+            theta_ddot = (tau_control + tau_v + tau_t ...
+                          - 0.5*this.m*this.g*this.l*cos(this.theta) - tau_p) / this.J;
+
             this.theta_dot = this.theta_dot + theta_ddot*this.dt;
             this.theta = this.theta + this.theta_dot*this.dt;
 
