@@ -13,7 +13,8 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         k3 = 4.0       % nonlinear stiffening rate [1/rad]
 
         dt = 0.01       % RL step size (agent decision rate)
-        TauMax = 50     % max assistive/control actuator torque
+        TauMax = 1.5     % max assistive/control actuator torque
+        % TauMax set to max tremor generation torque (based on real human tremor torque)
 
     % RL state
         theta
@@ -35,16 +36,19 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
     end
     methods
         function this = deepRLEnvironment()
-            tauMax = 50; % TODO: 50 is way too high, need to find a reasonable actuator
+            tauMax = 1.5; % changed from 50 to 1.5 to be accurate to human tremors
             nObs = 4;   % [theta, theta_dot, theta_ref, theta_ref_dot]
 
             ObservationInfo = rlNumericSpec([nObs 1]);
             ObservationInfo.Name = 'observations';
             ObservationInfo.Description = 'theta, theta_dot, theta_ref, theta_ref_dot';
 
-            % TODO: Bounds needed for TD3 'rescale-zero-one' normalization to work
-            % ObservationInfo.LowerLimit = [-pi; -10; -pi; -10];
-            % ObservationInfo.UpperLimit = [pi; 10; pi; 10];
+            % Bounds needed for TD3 'rescale-zero-one' normalization to work
+            % theta, theta_dot, theta_ref, theta_ref_dot
+            % angle movement restricted to +- 90 deg
+            % tremor speed restricted to +- 14 rad/s
+            ObservationInfo.LowerLimit = [-pi/2; -14; -pi/2; -14];
+            ObservationInfo.UpperLimit = [pi/2; 14; pi/2; 14];
 
             ActionInfo = rlNumericSpec([1 1], 'LowerLimit', -tauMax, 'UpperLimit', tauMax);
             ActionInfo.Name = 'joint torque';

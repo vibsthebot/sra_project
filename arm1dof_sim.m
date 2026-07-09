@@ -2,7 +2,7 @@ function arm1dof_sim(t1, q1, t2, q2)
     % arm1dof_sim Visualizes and compares two 1-DOF arm simulations.
     % Displays an overlay comparing voluntary movement against a tremor.
 
-    L = 0.75;
+    L = 0.08;
 
     % Ensure row vectors
     t1 = t1(:)'; q1 = q1(:)';
