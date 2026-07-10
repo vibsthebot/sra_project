@@ -34,5 +34,13 @@ action = getAction(agent, {obs});
 disp(action)
 
 %% 5. Train
-% trainOpts = rlTrainingOptions(...)
-% trainingStats = train(agent, env, trainOpts)
+trainOpts = rlTrainingOptions(...
+    'MaxEpisodes', 50, ...        % 50 just to test it out, increase more later for actual RL training
+    'MaxStepsPerEpisode', env.MaxSteps, ... % matches max steps of environment
+    'ScoreAveragingWindowLength', 10, ...   % smooths the reward curve over last 10 episodes to reduce noise
+    'Verbose', true, ...    % 'Verbose' prints progress to Command Window
+    'Plots', 'training-progress'); % MATLAB built-in reward v episode plot
+
+trainingStats = train(agent, env, trainOpts);
+
+% later set a StopTrainingValue based on reward function values
