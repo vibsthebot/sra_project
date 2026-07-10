@@ -98,6 +98,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         % computes how well the joint tracked the reference -
         % and converts into a reward signal
             e = theta_ref - this.theta;
+            % ^^ tracking error = where the wrist should be based on reference - where it actually is due to tremor disturbance
             reward = -abs(e) - 0.01*abs(tau_control); % penalizes agent for using max torques
 
         % Episode termination - tells training loop when to reset

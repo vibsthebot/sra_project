@@ -20,7 +20,8 @@ tau_tremor_signal = generateWristTremor(t_data, mag);
 %% 2. Create and configure the environment
 env = deepRLEnvironment();
 env.ReferenceTrajectory = @(t) interp1(t_data, theta_base_vals, t);   % <-- CHANGED: clean trajectory, agent tracks this
-env.TremorSignal = tau_tremor_signal;                                  % <-- CHANGED: torque disturbance, not angle data
+env.TremorSignal = @(t) interp1(t_data, tau_tremor_signal, t);    % <-- CHANGED: torque disturbance, not angle data
+env.VoluntaryTorque = @(t) 0;
 
 %% 3. Validate the environment
 validateEnvironment(env)
@@ -38,9 +39,18 @@ trainOpts = rlTrainingOptions(...
     'MaxEpisodes', 50, ...        % 50 just to test it out, increase more later for actual RL training
     'MaxStepsPerEpisode', env.MaxSteps, ... % matches max steps of environment
     'ScoreAveragingWindowLength', 10, ...   % smooths the reward curve over last 10 episodes to reduce noise
+    'StopTrainingCriteria', 'EpisodeCount', ...   % training will only stop after set value
+    'StopTrainingValue', 50, ...                   % stop only after all 50 episodes, matching MaxEpisodes
     'Verbose', true, ...    % 'Verbose' prints progress to Command Window
     'Plots', 'training-progress'); % MATLAB built-in reward v episode plot
 
 trainingStats = train(agent, env, trainOpts);
 
 % later set a StopTrainingValue based on reward function values
+% that will look something like this:
+% 'StopTrainingCriteria', 'AverageReward', ...
+% 'StopTrainingValue', <some_number_based_on_what_you_observe>, ...
+
+% reward values will initially be between like -2000 and -800 but
+% in later episodes it should get closer to around -300 to -100
+% reward value closer to 0 = better tracking
