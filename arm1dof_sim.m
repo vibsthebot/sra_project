@@ -2,7 +2,7 @@ function arm1dof_sim(t1, q1, t2, q2)
     % arm1dof_sim Visualizes and compares two 1-DOF arm simulations.
     % Displays an overlay comparing voluntary movement against a tremor.
 
-    L = 0.08;
+    L = 0.18;
 
     % Ensure row vectors
     t1 = t1(:)'; q1 = q1(:)';
@@ -26,8 +26,8 @@ function arm1dof_sim(t1, q1, t2, q2)
     axis(ax, 'equal');
     
     % Viewport lock
-    xlim(ax, [-1, 1]);
-    ylim(ax, [-1, 1]);
+    xlim(ax, [-0.2, 0.2]);
+    ylim(ax, [-0.2, 0.2]);
     ax.XLimMode = 'manual';
     ax.YLimMode = 'manual';
 
@@ -66,8 +66,8 @@ function arm1dof_sim(t1, q1, t2, q2)
         set(joint2, 'XData', x2, 'YData', y2);
 
         % Reinforce viewport locking limits
-        xlim(ax, [-1, 1]);
-        ylim(ax, [-1, 1]);
+        xlim(ax, [-0.2, 0.2]);
+        ylim(ax, [-0.2, 0.2]);
 
         drawnow;
 

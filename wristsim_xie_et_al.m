@@ -7,7 +7,7 @@
 %
 %   J*thetaddot + 0.5*m*g*l*cos(theta) + tau_p(t) = tau_t(t) + tau_v(t)
 %
-%   tau_p(t) = k0*thetadot + k1*theta + k2*[exp(k3*theta) - 1]
+%   tau_p(t) = k0*theta + k1*thetadot + k2*[exp(k3*theta) - 1]
 %
 % where theta is wrist angle, tau_v is voluntary motion torque, tau_t is
 % pathological tremor torque. No control torque, no feedforward, no EID --
@@ -19,15 +19,15 @@ clear; clc; close all;
 % NOTE: exact subject-specific values were not given in the excerpt
 % provided; these are representative, physiologically plausible
 % placeholders -- replace with real fitted values if you have them.
-m  = 0.40;    % effective hand mass [kg]
-l  = 0.08;    % effective moment arm to hand CoM [m]
-g  = 9.81;    % gravity [m/s^2]
-J  = 0.008;   % wrist+hand inertia [kg*m^2]
+m  = 0.43;    % effective hand mass [kg]
+l  = 0.18;    % effective moment arm to hand CoM [m]
+g  = 9.8;    % gravity [m/s^2]
+J  = 0.01;   % wrist+hand inertia [kg*m^2]
 
-k0 = 0.015;   % viscous damping coefficient [N*m*s/rad]
-k1 = 0.35;    % linear elastic stiffness [N*m/rad]
-k2 = 0.08;    % nonlinear (soft-tissue stiffening) coefficient [N*m]
-k3 = 4.0;     % nonlinear stiffening rate [1/rad]
+k0 = -0.4;   % linear elastic stiffness [N*m/rad]
+k1 = -0.2;    % damping [N*m*s/rad]
+k2 = 0.5;    % nonlinear (soft-tissue stiffening) coefficient [N*m]
+k3 = -1.3;     % nonlinear stiffening rate [1/rad]
 
 %% Frequency bands (Eq. 1)
 Omega_v = [0, pi];        % voluntary motion band [rad/s] -> 0-0.5 Hz
@@ -61,8 +61,9 @@ t_grid           = tspan(1):dt_tremor:tspan(2);
 % Random reference trajectory (radians) -> inverse dynamics -> tau_v(t)
 theta_generated = generateWristTrajectory(t_grid);
 [tau_est, thetadot_est, ~] = positionToTorque(t_grid, theta_generated, p);
-tau_v = @(tq) interp1(t_grid, tau_est, tq, 'pchip', 'extrap');
+tau_v = @(t) 0.25*sin(2*pi*0.25*t) + 0.10*sin(2*pi*0.4*t);
 
+tau_v = @(tq) interp1(t_grid, tau_est, tq, 'pchip', 'extrap');
 tremor_seq = generateWristTremor(t_grid, tremor_magnitude);
 tau_t      = @(tq) interp1(t_grid, tremor_seq, tq, 'linear', 'extrap');
 
@@ -71,9 +72,9 @@ function dx = wrist_plant(t, x, p, tau_v, tau_t)
     th    = x(1);
     thdot = x(2);
 
-    tau_p = p.k0*thdot + p.k1*th + p.k2*(exp(p.k3*th) - 1);
+    tau_p = p.k0*th + p.k1*thdot + p.k2*(exp(p.k3*th) - 1);
 
-    rhs = tau_t(t) + tau_v(t) - 0.5*p.m*p.g*p.l*cos(th) - tau_p;
+    rhs = tau_t(t) + tau_v(t) - 0.5*p.m*p.g*p.l*cos(th) + tau_p;
 
     thddot = rhs / p.J;
     dx = [thdot; thddot];
@@ -101,7 +102,6 @@ grid on;
 xlabel('Time (s)'); ylabel('\theta (rad)');
 title('Wrist Angle Response: With vs Without Tremor');
 legend('Without tremor (voluntary only)', 'With tremor', 'Location', 'best');
-arm1dof_sim(t_notr, theta_notr, t_trem, theta_trem);
 
 figure('Name','Applied torques','Color','w');
 plot(t_trem, arrayfun(tau_v, t_trem), 'LineWidth', 1.2); hold on;
@@ -133,6 +133,9 @@ title('Spectrum of \theta(t): With vs Without Tremor');
 legend('Without tremor', 'With tremor', 'Location', 'best');
 xline(f_t_hz(1), 'r--'); xline(f_t_hz(2), 'r--'); xline(0.5, 'r--')
 
+arm1dof_sim(t_notr, theta_notr, t_trem, theta_trem);
+
+
 % timeseries objects
 tau_v_full     = arrayfun(tau_v, Ts);
 tau_total_full = tau_v_full + arrayfun(tau_t, Ts);
@@ -149,3 +152,10 @@ total_torque_simin.signals.dimensions  = 1;
 fprintf('Simulation complete: two runs of the wrist plant model (Eq. 2), no control applied.\n');
 fprintf('  Case 1: with tremor torque (tau_t active)\n');
 fprintf('  Case 2: without tremor torque (voluntary motion only)\n');
+
+
+%% --- Estimate R from tremor-band power (PSD-based, no ground truth needed) ---
+Fs_ctrl = 1/dt_tremor;   % 40 Hz, matches your control-loop rate
+[pxx, f_psd] = pwelch(tau_total_full, [], [], [], Fs);
+tremor_band  = f_psd >= f_t_hz(1) & f_psd <= f_t_hz(2);
+R_est        = trapz(f_psd(tremor_band), pxx(tremor_band));
