@@ -32,13 +32,25 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
                               % e.g. 40 Hz -- do NOT resample/regenerate it on this
                               % env's fine 0.01 s grid, that spreads its energy out
                               % of the 4-8 Hz tremor band; see notes below)
+        TrajectoryLength = 10;      % seconds
+        TrajectorySampleRate = 40;  % Hz
+        TremorMagnitude = 0.3;
+        
         CurrentTime = 0
         StepCount = 0
         MaxSteps = 1000       % episode length
     end
+    
+    properties (Access = private)
+        % Handles for live visualization
+        FigHandle
+        LineTheta
+        LineRef
+    end
+    
     methods
         function this = deepRLEnvironment()
-            tauMax = 1.5; % changed from 50 to 1.5 to be accurate to human tremors
+            tauMax = 1.5; 
             nObs = 4;   % [theta, theta_dot, theta_ref, theta_ref_dot]
 
             ObservationInfo = rlNumericSpec([nObs 1]);
@@ -92,18 +104,9 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         % indexed by discrete step count)
             tau_v = this.VoluntaryTorque(this.CurrentTime);
             tau_t = this.TremorSignal(this.CurrentTime);
-
-        % Wrist plant dynamics, Eq. (2):
-        %   J*thetaddot + 0.5*m*g*l*cos(theta) + tau_p = tau_t + tau_v + tau_control
-        %   tau_p = k1*thetadot + k0*theta + k2*(exp(k3*theta) - 1)
-            tau_p = this.k1*this.theta_dot + this.k0*this.theta ...
-                    + this.k2*(exp(this.k3*this.theta) - 1);
-
-            theta_ddot = (tau_control + tau_v + tau_t ...
-                          - 0.5*this.m*this.g*this.l*cos(this.theta) + tau_p) / this.J;
-
-            this.theta_dot = this.theta_dot + theta_ddot*this.dt;
-            this.theta = this.theta + this.theta_dot*this.dt;
+       
+            % Update Live Plot
+            this.updatePlot(theta_ref);
 
         % Advance time/step counters
             this.CurrentTime = this.CurrentTime + this.dt;
@@ -131,16 +134,24 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             % Episode termination
             isDone = this.StepCount >= this.MaxSteps;
         end
-
-        function initialObs = reset(this) % reset function called at start of every episode
-            this.theta = 0; % state variables reset to 0
+        
+        function initialObs = reset(this) 
+            this.generateEpisodeSignals();
+            this.theta = 0; 
             this.theta_dot = 0;
             this.CurrentTime = 0;
             this.StepCount = 0;
             theta_ref = this.ReferenceTrajectory(0); % computes reference trajectory at t=0
             theta_ref_next = this.ReferenceTrajectory(this.dt);
             theta_ref_dot = (theta_ref_next - theta_ref) / this.dt;
-            initialObs = [this.theta; this.theta_dot; theta_ref; theta_ref_dot]; % returns first observation for the agent
+            
+            % Clear the plot lines for the new episode
+            if ~isempty(this.LineTheta) && isvalid(this.LineTheta)
+                clearpoints(this.LineTheta);
+                clearpoints(this.LineRef);
+            end
+            
+            initialObs = [this.theta; this.theta_dot; theta_ref; theta_ref_dot]; 
         end
         
         % State derivative helper function (Matches structural layout of your script)
@@ -159,6 +170,55 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             thddot = (tau_control + tau_v + tau_t ...
                       - 0.5*this.m*this.g*this.l*cos(th) + tau_p) / this.J;
             dState = [thdot; thddot];
+        end
+        
+        function generateEpisodeSignals(this)
+            dtRef = 1/this.TrajectorySampleRate;
+            t = (0:dtRef:this.TrajectoryLength)';
+            
+            theta_ref = generateWristTrajectory(t);
+            p.m  = this.m;
+            p.l  = this.l;
+            p.g  = this.g;
+            p.J  = this.J;
+            p.k0 = this.k0;
+            p.k1 = this.k1;
+            p.k2 = this.k2;
+            p.k3 = this.k3;
+            [tau_v,~,~] = positionToTorque(t,theta_ref,p);
+            
+            tau_t = generateWristTremor(t,this.TremorMagnitude);
+            
+            this.ReferenceTrajectory = @(x) ...
+                interp1(t,theta_ref,x,'pchip','extrap');
+            this.VoluntaryTorque = @(x) ...
+                interp1(t,tau_v,x,'pchip','extrap');
+            this.TremorSignal = @(x) ...
+                interp1(t,tau_t,x,'pchip','extrap');
+        end
+    end
+    
+    methods (Access = private)
+        function updatePlot(this, theta_ref)
+            % Initialize figure and animated lines if they don't exist
+            if isempty(this.FigHandle) || ~isvalid(this.FigHandle)
+                this.FigHandle = figure('Name', 'Real-Time Wrist Tracking', 'NumberTitle', 'off');
+                ax = axes(this.FigHandle);
+                this.LineTheta = animatedline(ax, 'Color', 'r', 'LineWidth', 1.5, 'DisplayName', 'Actual \theta');
+                this.LineRef   = animatedline(ax, 'Color', 'b', 'LineStyle', '--', 'LineWidth', 1.5, 'DisplayName', 'Reference \theta_{ref}');
+                xlabel(ax, 'Time (s)');
+                ylabel(ax, 'Angle (rad)');
+                title(ax, 'Trajectory Tracking Status');
+                legend(ax, 'Location', 'northwest');
+                grid(ax, 'on');
+            end
+            
+            % Append current data points
+            addpoints(this.LineTheta, this.CurrentTime, this.theta);
+            addpoints(this.LineRef, this.CurrentTime, theta_ref);
+            
+            % Refresh the screen efficiently
+            drawnow limitrate;
         end
     end
 end
