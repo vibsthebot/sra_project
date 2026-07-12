@@ -64,8 +64,24 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
 
         % Clip action to valid torque range (safety)
             tau_control = max(min(action, this.TauMax), -this.TauMax);
-
-        % Reference trajectory at current time, for tracking error / obs
+            
+            % --- RK4 Integration Integration Method ---
+            % x = [theta; theta_dot]
+            x = [this.theta; this.theta_dot];
+            h = this.dt;
+            
+            k_1 = this.wrist_dynamics(this.CurrentTime,       x,           tau_control);
+            k_2 = this.wrist_dynamics(this.CurrentTime + h/2, x + (h/2)*k_1, tau_control);
+            k_3 = this.wrist_dynamics(this.CurrentTime + h/2, x + (h/2)*k_2, tau_control);
+            k_4 = this.wrist_dynamics(this.CurrentTime + h,   x + h*k_3,     tau_control);
+            
+            x_next = x + (h/6) * (k_1 + 2*k_2 + 2*k_3 + k_4);
+            
+            this.theta     = x_next(1);
+            this.theta_dot = x_next(2);
+            % -----------------------------------------
+            
+            % Update Reference Tracking States
             theta_ref = this.ReferenceTrajectory(this.CurrentTime);
             theta_ref_next = this.ReferenceTrajectory(this.CurrentTime + this.dt);
             theta_ref_dot = (theta_ref_next - theta_ref) / this.dt;
@@ -104,6 +120,15 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             reward = -abs(e) - 0.01*abs(tau_control); % penalizes agent for using max torques
 
         % Episode termination - tells training loop when to reset
+            
+            % Fail-safe check to prevent NaN/Inf reward crashes during agent exploration
+            if isnan(reward) || isinf(reward)
+                reward = -1000;
+                isDone = true;
+                return;
+            end
+            
+            % Episode termination
             isDone = this.StepCount >= this.MaxSteps;
         end
 
@@ -116,6 +141,24 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             theta_ref_next = this.ReferenceTrajectory(this.dt);
             theta_ref_dot = (theta_ref_next - theta_ref) / this.dt;
             initialObs = [this.theta; this.theta_dot; theta_ref; theta_ref_dot]; % returns first observation for the agent
+        end
+        
+        % State derivative helper function (Matches structural layout of your script)
+        function dState = wrist_dynamics(this, t, state, tau_control)
+            th = state(1);
+            thdot = state(2);
+            
+            % Protect exponential term from blowing up during wild policy actions
+            exp_arg = max(min(this.k3 * th, 20), -20);
+            tau_p = this.k1*thdot + this.k0*th + this.k2*(exp(exp_arg) - 1);
+            
+            % Fetch exogenous torques via continuous handles
+            tau_v = this.VoluntaryTorque(t);
+            tau_t = this.TremorSignal(t);
+            
+            thddot = (tau_control + tau_v + tau_t ...
+                      - 0.5*this.m*this.g*this.l*cos(th) + tau_p) / this.J;
+            dState = [thdot; thddot];
         end
     end
 end

@@ -19,15 +19,15 @@ p.k0 = k0; p.k1 = k1; p.k2 = k2; p.k3 = k3;
 dataDir = fileparts(mfilename('fullpath'));
 
 f_base = @(t) sin(t);        % <-- PLACEHOLDER: replace with your actual clean reference motion function
-dt = 0.01;
+dt = 1/40;
 T  = 10;                      % must cover MaxSteps*dt (1000*0.01 = 10) — matches env.MaxSteps
 mag = 0.3;                      % <-- PLACEHOLDER: tremor magnitude scale
 
 t_data = (0:dt:T)';
 
 theta_base_vals = generateWristTrajectory(t_data);
-[tau_est, thetadot_est, ~] = positionToTorque(t_grid, theta_generated, p);
-tau_voluntary_signal = @(tq) interp1(t_grid, tau_est, tq, 'pchip', 'extrap');
+[tau_est, thetadot_est, ~] = positionToTorque(t_data, theta_base_vals, p);
+tau_voluntary_signal = @(tq) interp1(t_data, tau_est, tq, 'pchip', 'extrap');
 
 % Isolate just the involuntary tremor component (angle-domain)
 
@@ -37,7 +37,7 @@ tau_tremor_signal = generateWristTremor(t_data, mag);
 env = deepRLEnvironment();
 env.ReferenceTrajectory = @(t) interp1(t_data, theta_base_vals, t);   % <-- CHANGED: clean trajectory, agent tracks this
 env.TremorSignal = @(t) interp1(t_data, tau_tremor_signal, t);    % <-- CHANGED: torque disturbance, not angle data
-env.VoluntaryTorque = @(t) interp1(t_data, tau_voluntary_signal, t);
+env.VoluntaryTorque = tau_voluntary_signal;
 
 %% 3. Validate the environment
 validateEnvironment(env)
