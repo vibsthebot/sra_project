@@ -16,6 +16,8 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
 
         dt = 0.01       % RL step size (agent decision rate)
         TauMax = 0.6     % max assistive/control actuator torque to match max tremor magnitude
+        %TauMax = 6     % max assistive/control actuator torque
+        % TauMax set to max tremor generation torque (based on real human tremor torque)
 
     % RL state
         theta
@@ -33,7 +35,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
                               % of the 4-8 Hz tremor band; see notes below)
         TrajectoryLength = 10;      % seconds
         TrajectorySampleRate = 40;  % Hz
-        TremorMagnitude = 0.3;
+        TremorMagnitude = 0.6;
         
         CurrentTime = 0
         StepCount = 0
@@ -103,10 +105,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         % Exogenous torques evaluated at the continuous current time
         % (both are function handles/interpolants, matching how tau_v and
         % tau_t are defined in the wrist-plant reference script -- NOT
-        % indexed by discrete step count)
-            tau_v = this.VoluntaryTorque(this.CurrentTime);
-            tau_t = this.TremorSignal(this.CurrentTime);
-       
+        % indexed by discrete step count)       
             % Update Live Plot
             this.updatePlot(theta_ref);
 
@@ -122,7 +121,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         % and converts into a reward signal
             e = theta_ref - this.theta;
             % ^^ tracking error = where the wrist should be based on reference - where it actually is due to tremor disturbance
-            reward = -abs(e) - 0.01*abs(tau_control); % penalizes agent for using max torques
+            reward = -(10*e^2 + 0.001*tau_control^2); % penalizes agent for using max torques
 
         % Episode termination - tells training loop when to reset
             
