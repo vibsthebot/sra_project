@@ -1,6 +1,19 @@
 %% trainDeepRL.m
 % Sets up environment, agent, and runs training
 
+m  = 0.43;    % effective hand mass [kg]
+l  = 0.18;    % effective moment arm to hand CoM [m]
+g  = 9.8;    % gravity [m/s^2]
+J  = 0.01;   % wrist+hand inertia [kg*m^2]
+
+k0 = -0.4;   % linear elastic stiffness [N*m/rad]
+k1 = -0.2;    % damping [N*m*s/rad]
+k2 = 0.5;    % nonlinear (soft-tissue stiffening) coefficient [N*m]
+k3 = -1.3;     % nonlinear stiffening rate [1/rad]
+
+p.m = m; p.l = l; p.g = g; p.J = J;
+p.k0 = k0; p.k1 = k1; p.k2 = k2; p.k3 = k3;
+
 %% 1. Define the clean reference trajectory and generate tremor
 % <-- CHANGED: replaced load() calls with actual trajectory + addTremor generation
 dataDir = fileparts(mfilename('fullpath'));
@@ -11,7 +24,10 @@ T  = 10;                      % must cover MaxSteps*dt (1000*0.01 = 10) — matc
 mag = 0.3;                      % <-- PLACEHOLDER: tremor magnitude scale
 
 t_data = (0:dt:T)';
-theta_base_vals = f_base(t_data);
+
+theta_base_vals = generateWristTrajectory(t_data);
+[tau_est, thetadot_est, ~] = positionToTorque(t_grid, theta_generated, p);
+tau_voluntary_signal = @(tq) interp1(t_grid, tau_est, tq, 'pchip', 'extrap');
 
 % Isolate just the involuntary tremor component (angle-domain)
 
@@ -21,7 +37,7 @@ tau_tremor_signal = generateWristTremor(t_data, mag);
 env = deepRLEnvironment();
 env.ReferenceTrajectory = @(t) interp1(t_data, theta_base_vals, t);   % <-- CHANGED: clean trajectory, agent tracks this
 env.TremorSignal = @(t) interp1(t_data, tau_tremor_signal, t);    % <-- CHANGED: torque disturbance, not angle data
-env.VoluntaryTorque = @(t) 0;
+env.VoluntaryTorque = @(t) interp1(t_data, tau_voluntary_signal, t);
 
 %% 3. Validate the environment
 validateEnvironment(env)

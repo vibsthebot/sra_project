@@ -3,14 +3,16 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
     % Physical parameters -- wrist plant model, Eq. (2):
     %   J*thetaddot + 0.5*m*g*l*cos(theta) + tau_p = tau_t(t) + tau_v(t) + tau_control
     %   tau_p = k0*thetadot + k1*theta + k2*[exp(k3*theta) - 1]
-        m  = 0.40      % effective hand mass [kg]
-        l  = 0.08      % effective moment arm to hand CoM [m]
-        g  = 9.81      % gravity [m/s^2]
-        J  = 0.008     % wrist+hand inertia [kg*m^2]
-        k0 = 0.015     % viscous damping coefficient [N*m*s/rad]
-        k1 = 0.35      % linear elastic stiffness [N*m/rad]
-        k2 = 0.08      % nonlinear (soft-tissue stiffening) coefficient [N*m]
-        k3 = 4.0       % nonlinear stiffening rate [1/rad]
+        m  = 0.43      % effective hand mass [kg]
+        l  = 0.18      % effective moment arm to hand CoM [m]
+        g  = 9.8      % gravity [m/s^2]
+        J  = 0.01     % wrist+hand inertia [kg*m^2]
+
+        k0 = -0.4;   % linear elastic stiffness [N*m/rad]
+        k1 = -0.2;    % damping [N*m*s/rad]
+
+        k2 = 0.5      % nonlinear (soft-tissue stiffening) coefficient [N*m]
+        k3 = -1.3       % nonlinear stiffening rate [1/rad]
 
         dt = 0.01       % RL step size (agent decision rate)
         TauMax = 1.5     % max assistive/control actuator torque
@@ -77,12 +79,12 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
 
         % Wrist plant dynamics, Eq. (2):
         %   J*thetaddot + 0.5*m*g*l*cos(theta) + tau_p = tau_t + tau_v + tau_control
-        %   tau_p = k0*thetadot + k1*theta + k2*(exp(k3*theta) - 1)
-            tau_p = this.k0*this.theta_dot + this.k1*this.theta ...
+        %   tau_p = k1*thetadot + k0*theta + k2*(exp(k3*theta) - 1)
+            tau_p = this.k1*this.theta_dot + this.k0*this.theta ...
                     + this.k2*(exp(this.k3*this.theta) - 1);
 
             theta_ddot = (tau_control + tau_v + tau_t ...
-                          - 0.5*this.m*this.g*this.l*cos(this.theta) - tau_p) / this.J;
+                          - 0.5*this.m*this.g*this.l*cos(this.theta) + tau_p) / this.J;
 
             this.theta_dot = this.theta_dot + theta_ddot*this.dt;
             this.theta = this.theta + this.theta_dot*this.dt;
