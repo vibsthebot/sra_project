@@ -62,11 +62,14 @@ trainOpts = rlTrainingOptions(...
 
 trainingStats = train(agent, env, trainOpts);
 
+save('trainedResults.mat', 'agent', 'env', 'trainingStats');
+
 % later set a StopTrainingValue based on reward function values
 % that will look something like this:
 % 'StopTrainingCriteria', 'AverageReward', ...
 % 'StopTrainingValue', <some_number_based_on_what_you_observe>, ...
 
 % reward values will initially be between like -2000 and -800 but
-% in later episodes it should get closer to around -300 to -100
+% in later episodes it should get closer to 0
 % reward value closer to 0 = better tracking
+
