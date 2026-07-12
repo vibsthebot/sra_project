@@ -21,7 +21,7 @@ dataDir = fileparts(mfilename('fullpath'));
 f_base = @(t) sin(t);        % <-- PLACEHOLDER: replace with your actual clean reference motion function
 dt = 1/40;
 T  = 10;                      % must cover MaxSteps*dt (1000*0.01 = 10) — matches env.MaxSteps
-mag = 0.3;                      % <-- PLACEHOLDER: tremor magnitude scale
+mag = 0.6;                      % <-- PLACEHOLDER: tremor magnitude scale
 
 t_data = (0:dt:T)';
 
@@ -34,7 +34,7 @@ tau_voluntary_signal = @(tq) interp1(t_data, tau_est, tq, 'pchip', 'extrap');
 tau_tremor_signal = generateWristTremor(t_data, mag);
 
 %% 2. Create and configure the environment
-env = deepRLEnvironment();
+env = deepRLEnvironment(p);
 env.ReferenceTrajectory = @(t) interp1(t_data, theta_base_vals, t);   % <-- CHANGED: clean trajectory, agent tracks this
 env.TremorSignal = @(t) interp1(t_data, tau_tremor_signal, t);    % <-- CHANGED: torque disturbance, not angle data
 env.VoluntaryTorque = tau_voluntary_signal;

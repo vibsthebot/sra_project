@@ -15,8 +15,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         k3 = -1.3       % nonlinear stiffening rate [1/rad]
 
         dt = 0.01       % RL step size (agent decision rate)
-        TauMax = 1.5     % max assistive/control actuator torque
-        % TauMax set to max tremor generation torque (based on real human tremor torque)
+        TauMax = 0.6     % max assistive/control actuator torque to match max tremor magnitude
 
     % RL state
         theta
@@ -49,8 +48,8 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
     end
     
     methods
-        function this = deepRLEnvironment()
-            tauMax = 1.5; 
+        function this = deepRLEnvironment(p)
+            tauMax = 0.6; 
             nObs = 4;   % [theta, theta_dot, theta_ref, theta_ref_dot]
 
             ObservationInfo = rlNumericSpec([nObs 1]);
@@ -69,6 +68,9 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
 
             this = this@rl.env.MATLABEnvironment(ObservationInfo, ActionInfo); % initializing the environment
             this.TauMax = tauMax;
+
+            this.m = p.m; this.l = p.l; this.g = p.g; this.J = p.J;
+            this.k0 = p.k0; this.k1 = p.k1; this.k2 = p.k2; this.k3 = p.k3;
         end
 
         function [nextObs, reward, isDone, info] = step(this, action)
