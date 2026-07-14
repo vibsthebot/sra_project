@@ -1,93 +1,119 @@
 %% trainDeepRL.m
-% Sets up environment, agent, and runs curriculum training
+% Unified training script for the wrist-tremor suppression TD3 agent.
+% Injects the pretrained Behavioral Cloning model weights and executes
+% the curriculum training loop with multi-critic handling.
 
-% Physical parameters -- wrist plant model
-m  = 0.43;    % effective hand mass [kg]
-l  = 0.18;    % effective moment arm to hand CoM [m]
-g  = 9.8;     % gravity [m/s^2]
-J  = 0.01;    % wrist+hand inertia [kg*m^2]
-k0 = -0.4;    % linear elastic stiffness [N*m/rad]
-k1 = -0.2;    % damping [N*m*s/rad]
-k2 = 0.5;     % nonlinear (soft-tissue stiffening) coefficient [N*m]
-k3 = -1.3;    % nonlinear stiffening rate [1/rad]
+clear; clc; close all;
 
-p.m = m; p.l = l; p.g = g; p.J = J;
-p.k0 = k0; p.k1 = k1; p.k2 = k2; p.k3 = k3;
+%% 1. Define Physical and Environment Parameters
+fprintf('Configuring environment parameters...\n');
+p.m  = 0.43;    % effective hand mass [kg]
+p.l  = 0.18;    % effective moment arm to hand CoM [m]
+p.g  = 9.8;     % gravity [m/s^2]
+p.J  = 0.01;    % wrist+hand inertia [kg*m^2]
+p.k0 = -0.4;    % linear elastic stiffness [N*m/rad]
+p.k1 = -0.2;    % damping [N*m*s/rad]
+p.k2 = 0.5;     % nonlinear coefficient [N*m]
+p.k3 = -1.3;    % nonlinear stiffening rate [1/rad]
 
-%% 1. Define the clean reference trajectory and generate tremor
-dt = 1/40;
-T  = 10;                     % FIXED: Must be 10s to span MaxSteps * dt (400 * 1/40 = 10s)
-mag = 0.6;                   % Tremor magnitude scale
-t_data = (0:dt:T)';
-
-theta_base_vals = generateWristTrajectory(t_data);
-[tau_est, thetadot_est, ~] = positionToTorque(t_data, theta_base_vals, p);
-tau_voluntary_signal = @(tq) interp1(t_data, tau_est, tq, 'pchip', 'extrap');
-tau_tremor_signal = generateWristTremor(t_data, mag);
-
-%% 2. Create and configure the environment
+% Instantiate the custom Reinforcement Learning environment wrapper
 env = deepRLEnvironment(p);
-env.ReferenceTrajectory = @(t) interp1(t_data, theta_base_vals, t, 'pchip', 'extrap');   
-env.TremorSignal = @(t) interp1(t_data, tau_tremor_signal, t, 'pchip', 'extrap');    
-env.VoluntaryTorque = tau_voluntary_signal;
 
-%% 3. Validate the environment
-validateEnvironment(env)
+%% 2. Initialize or Load Pretrained Agent Policy
+bcAgentPath = 'savedAgents/initialized_bc_td3_agent.mat';
 
-%% 4. Create the TD3 agent
-agent = TD3AgentdeepRL(env);
+if exist(bcAgentPath, 'file')
+    fprintf('SUCCESS: Found pretrained Behavioral Cloning agent. Loading weights...\n');
+    load(bcAgentPath, 'agent');
+else
+    fprintf('WARNING: No pretrained agent found at "%s".\n', bcAgentPath);
+    fprintf('Falling back to a cold-start initialization with random weights.\n');
+    agent = TD3AgentdeepRL(env); 
+end
 
-%% Sanity Check
-obs = reset(env);
-action = getAction(agent, {obs});
-disp('Initial Sanity Action Output:');
-disp(action);
+%% 3. Customize Agent Exploration and Hyperparameters for Fine-Tuning
+agentOptions = agent.AgentOptions;
 
-%% 5. Curriculum Training Loop
-% We define max episodes per stage and target average rewards to progress.
-% Because rewards are scaled down by /100 in the env, targets are tight fractions.
-stageMaxEpisodes = [150, 200, 300];       % Max episodes allowed per stage block
-rewardThresholds = [0.0, 0.0, 0.0]; % Dynamic baseline targets to graduate stages
+% --- FIX 1: Adjust exploration bounds in correct structural order ---
+% Set the Minimum limit FIRST so that setting the higher baseline 
+% value does not trigger the internal boundary validation warning.
+agentOptions.ExplorationModel.StandardDeviationMin = 0.005;
+agentOptions.ExplorationModel.StandardDeviation = 0.03; 
+agentOptions.ExplorationModel.StandardDeviationDecayRate = 1e-5;
 
-% Ensure root directory for saved agents exists
+agentOptions.MiniBatchSize = 256;
+agentOptions.DiscountFactor = 0.99;
+agentOptions.ExperienceBufferLength = 1e6;
+
+% Adjust Actor learning rate (scalar object assignment)
+agentOptions.ActorOptimizerOptions.LearnRate = 5e-5;   
+
+% --- FIX 2: Handle Multi-Critic Object Array Layer Assignments ---
+% Loop through both critics to assign their learning rates cleanly
+numCritics = numel(agentOptions.CriticOptimizerOptions);
+fprintf('Configuring optimization settings across %d internal Critic networks...\n', numCritics);
+for idx = 1:numCritics
+    agentOptions.CriticOptimizerOptions(idx).LearnRate = 1e-3;
+end
+
+% Re-assign modified options back to the agent object instance
+agent.AgentOptions = agentOptions;
+
+%% 4. Define Reinforcement Learning Training Options
+stepsPerEp = env.MaxSteps; 
+
+% --- Phase 1: Critic-Only Warmup Options ---
+phase1Episodes = 30;
+trainOptsPhase1 = rlTrainingOptions(...
+    'MaxEpisodes', phase1Episodes, ...
+    'MaxStepsPerEpisode', stepsPerEp, ...
+    'ScoreAveragingWindowLength', 10, ...
+    'Plots', 'none', ...
+    'Verbose', true);
+
+% --- Phase 2: Full Fine-Tuning Options ---
+totalEpisodes = 1000;
+trainOptsPhase2 = rlTrainingOptions(...
+    'MaxEpisodes', totalEpisodes - phase1Episodes, ...
+    'MaxStepsPerEpisode', stepsPerEp, ...
+    'ScoreAveragingWindowLength', 20, ...
+    'Plots', 'none', ...
+    'Verbose', true);
+
+
+%% 5. Execute Curriculum Optimization Loop
+fprintf('\n==================================================\n');
+fprintf('   PHASE 1: FREEZING ACTOR (CRITIC WARMUP)        \n');
+fprintf('==================================================\n');
+
+% Freeze the Actor by stripping its learning rate
+agentOptions = agent.AgentOptions;
+agentOptions.ActorOptimizerOptions.LearnRate = 0; 
+agent.AgentOptions = agentOptions;
+
+% Environment setup for Phase 1
+env.CurriculumStage = 2; 
+env.ForceZeroControl = false;
+
+% Run Phase 1 training (Critic updates its weights using Actor's fixed policy)
+statsPhase1 = train(agent, env, trainOptsPhase1);
+
+
+fprintf('\n==================================================\n');
+fprintf('   PHASE 2: UNFREEZING ACTOR (FINE-TUNING AMPLITUDE)\n');
+fprintf('==================================================\n');
+
+% Unfreeze the Actor and restore its fine-tuning learning rate
+agentOptions = agent.AgentOptions;
+agentOptions.ActorOptimizerOptions.LearnRate = 5e-5; 
+agent.AgentOptions = agentOptions;
+
+% Run Phase 2 training seamlessly picking up where Phase 1 left off
+trainingStats = train(agent, env, trainOptsPhase2);%% 6. Archive Optimized Final Model Weights
 if ~exist('savedAgents', 'dir')
     mkdir('savedAgents');
 end
 
-for stage = 1:3
-    fprintf('\n=========================================\n');
-    fprintf('     STARTING CURRICULUM STAGE %d       \n', stage);
-    fprintf('=========================================\n');
-    
-    % Update environment internal stage flag
-    env.CurriculumStage = stage;
-    
-    % Configure specific training options for this phase
-    trainOpts = rlTrainingOptions();
-    trainOpts.MaxEpisodes = stageMaxEpisodes(stage);
-    trainOpts.MaxStepsPerEpisode = 400;
-    trainOpts.Plots = 'none';
-    trainOpts.Verbose = true;
-    
-    % Early Graduation Setup
-    trainOpts.StopTrainingCriteria = 'AverageReward'; 
-    trainOpts.StopTrainingValue = rewardThresholds(stage);
-    
-    % Automatic Saving Strategy
-    trainOpts.SaveAgentCriteria = 'EpisodeReward'; 
-    trainOpts.SaveAgentValue = rewardThresholds(stage);                 
-    trainOpts.SaveAgentDirectory = sprintf('savedAgents/Stage%d', stage);  
-    
-    % Train the agent. Passing 'agent' carries over weights between stages!
-    trainingStats = train(agent, env, trainOpts);
-    
-    % Evaluate if it graduated natively or timed out
-    finalAvgReward = trainingStats.AverageReward(end);
-    if finalAvgReward >= rewardThresholds(stage)
-        fprintf('\n>>> Success! Stage %d Mastered. Escalating to Stage %d...\n', stage, stage+1);
-    else
-        fprintf('\n>>> Warning: Stage %d complete but did not hit target. Forcing advancement.\n', stage);
-    end
-end
-
-fprintf('\nFull Curriculum Run Complete!\n');
+finalAgentPath = 'savedAgents/final_optimized_td3_agent.mat';
+save(finalAgentPath, 'agent', 'trainingStats');
+fprintf('\nTraining phase complete! Final optimized agent archived at "%s".\n', finalAgentPath);

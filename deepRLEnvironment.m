@@ -33,6 +33,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         WEffort   = 0.01
         WSmooth   = 0.01
         SuppressEps = 0.02
+        WTs = 15
 
         PrevAction = 0
 
@@ -49,7 +50,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         theta_ref_fixed
         tau_t_fixed
         tau_v_fixed
-        CurriculumStage = 1;
+        CurriculumStage = 3;
         
     end
     
@@ -104,8 +105,8 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             t_now  = this.StepCount * this.dt;
             t_next = (this.StepCount + 1) * this.dt;
             theta_openloop = this.OpenLoopTrajectory(t_next);
-            tau_t_now      = this.TremorSignal(t_next);
-            tau_t_test = this.TremorSignal(t_now);
+            tau_t_now      = this.TremorSignal(t_now);
+            tau_v_now = this.VoluntaryTorque(t_now);
             
             % Clip action to valid torque range (safety)
             tau_control = max(min(action, this.TauMax), -this.TauMax);
@@ -117,11 +118,10 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             x = [this.theta; this.theta_dot];
             h = this.dt;
             
-            k_1 = this.wrist_dynamics(this.CurrentTime,       x,           tau_control);
-            k_2 = this.wrist_dynamics(this.CurrentTime + h/2, x + (h/2)*k_1, tau_control);
-            k_3 = this.wrist_dynamics(this.CurrentTime + h/2, x + (h/2)*k_2, tau_control);
-            k_4 = this.wrist_dynamics(this.CurrentTime + h,   x + h*k_3,     tau_control);
-            
+            k_1 = this.wrist_dynamics(t_now,         x,             tau_control, tau_t_now, tau_v_now);
+            k_2 = this.wrist_dynamics(t_now + h/2,   x + (h/2)*k_1, tau_control, tau_t_now, tau_v_now);
+            k_3 = this.wrist_dynamics(t_now + h/2,   x + (h/2)*k_2, tau_control, tau_t_now, tau_v_now);
+            k_4 = this.wrist_dynamics(t_now + h,     x + h*k_3,     tau_control, tau_t_now, tau_v_now);            
             x_next = x + (h/6) * (k_1 + 2*k_2 + 2*k_3 + k_4);
             
             this.theta     = x_next(1);   % this is the state AT t_next
@@ -164,18 +164,12 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             % suppression_ratio = 1 - abs(ctrl_dev) / (abs(raw_dev) + this.SuppressEps);
             %r_suppress = max(min(suppression_ratio, 1), -1);
             r_suppress = abs(raw_dev) - abs(ctrl_dev);
-            r_effort = -(tau_control / this.TauMax)^2;
+            r_torque = -abs(tau_control + tau_t_now);
 
-            action_delta = tau_control - this.PrevAction;
-            r_smooth = -(action_delta / (2*this.TauMax))^2;
             
-            reward = (this.WTrack*r_track + this.WSuppress*r_suppress ...
-                  + this.WEffort*r_effort + this.WSmooth*r_smooth) / 100;            
+            reward = (this.WTrack*r_track + this.WSuppress*r_suppress + this.WTs*r_torque) / 100;            
 
             if (this.ForceZeroControl)
-                fprintf('r_track=%.4f  r_suppress=%.4f  r_effort=%.4f  r_smooth=%.4f  reward=%.4f\n', ...
-                    this.WTrack*r_track, this.WSuppress*r_suppress, ...
-                    this.WEffort*r_effort, this.WSmooth*r_smooth, reward);
             end
 
             this.PrevAction = tau_control;
@@ -231,17 +225,15 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             initialObs = [this.theta; this.theta_dot; theta_ref; theta_ref_dot]; 
         end
         
-        function dState = wrist_dynamics(this, t, state, tau_control)
+        function dState = wrist_dynamics(this, ~, state, tau_control, tau_t_step, tau_v_step)
             th = state(1);
             thdot = state(2);
             
             exp_arg = max(min(this.k3 * th, 20), -20);
             tau_p = this.k1*thdot + this.k0*th + this.k2*(exp(exp_arg) - 1);
             
-            tau_v = this.VoluntaryTorque(t);
-            tau_t = this.TremorSignal(t);
-            
-            thddot = (tau_control + tau_v + tau_t ...
+            % SYSTEM IS NOW STATIC: All driving torques are fixed for this dt interval
+            thddot = (tau_control + tau_v_step + tau_t_step ...
                       - 0.5*this.m*this.g*this.l*cos(th) + tau_p) / this.J;
             dState = [thdot; thddot];
         end
@@ -291,16 +283,21 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             nSteps = length(tFine);
             
             theta_ol = zeros(nSteps,1);
-            
             x = [0; 0];
             theta_ol(1) = x(1);
             
             for i = 1:nSteps-1
                 tt = tFine(i);
-                k_1 = this.wrist_dynamics(tt,       x,             0);
-                k_2 = this.wrist_dynamics(tt + h/2, x + (h/2)*k_1, 0);
-                k_3 = this.wrist_dynamics(tt + h/2, x + (h/2)*k_2, 0);
-                k_4 = this.wrist_dynamics(tt + h,   x + h*k_3,     0);
+                
+                % Fetch the static snapshots for this baseline grid point
+                tau_t_step = this.TremorSignal(tt);
+                tau_v_step = this.VoluntaryTorque(tt);
+                
+                % Pass all 5 required arguments
+                k_1 = this.wrist_dynamics(tt,       x,             0, tau_t_step, tau_v_step);
+                k_2 = this.wrist_dynamics(tt + h/2, x + (h/2)*k_1, 0, tau_t_step, tau_v_step);
+                k_3 = this.wrist_dynamics(tt + h/2, x + (h/2)*k_2, 0, tau_t_step, tau_v_step);
+                k_4 = this.wrist_dynamics(tt + h,   x + h*k_3,     0, tau_t_step, tau_v_step);
                 
                 x = x + (h/6) * (k_1 + 2*k_2 + 2*k_3 + k_4);
                 theta_ol(i+1) = x(1);
