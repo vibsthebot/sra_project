@@ -27,13 +27,14 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         TrajectoryLength = 10;
         TrajectorySampleRate = 40;
         TremorMagnitude = 0.6;
-        WTp = 10; 
+        WTp = 50; 
         WTrack    = 25
         WSuppress = 5
-        WEffort   = 0.01
-        WSmooth   = 0.01
+        WEffort   = 0.5
+        WSmooth   = 1
         SuppressEps = 0.02
-        WTs = 15
+        WInaction = 1
+        
 
         PrevAction = 0
 
@@ -157,6 +158,8 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
 
             % --- Reward terms ---
             e = theta_ref - this.theta;
+            % suppression_ratio = 1 - abs(ctrl_dev) / (abs(raw_dev) + this.SuppressEps);
+            %r_suppress = max(min(suppression_ratio, 1), -1);
             r_track = -e^2;
 
             raw_dev  = theta_openloop - theta_ref;
@@ -164,13 +167,30 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             % suppression_ratio = 1 - abs(ctrl_dev) / (abs(raw_dev) + this.SuppressEps);
             %r_suppress = max(min(suppression_ratio, 1), -1);
             r_suppress = abs(raw_dev) - abs(ctrl_dev);
+            r_effort = -(tau_control / this.TauMax)^2;
             r_torque = -abs(tau_control + tau_t_now);
+            % Episode termination - tells training loop when to reset
+            action_delta = tau_control - this.PrevAction;
+            r_smooth = -(action_delta / (2*this.TauMax))^2;
+            tau_target = -tau_t_now;
+            r_mirror = -(tau_control - tau_target)^2;
 
+            % Fail-safe check to prevent NaN/Inf reward crashes during agent exploration
+            % Define a small threshold around zero where you consider the agent "inactive"
+            inaction_threshold = 0.05; 
             
-            reward = (this.WTrack*r_track + this.WSuppress*r_suppress + this.WTs*r_torque) / 100;            
-
-            if (this.ForceZeroControl)
+            if abs(tau_control) < inaction_threshold
+                % Assign a penalty for choosing to do nothing
+                r_inaction = -1.0; 
+            else
+                r_inaction = 0.0;
             end
+            
+            % Add a weight property (e.g., this.WInaction = 10)
+            reward = (this.WTrack*r_track + this.WSuppress*r_suppress ...
+                  + this.WEffort*r_effort + this.WSmooth*r_smooth ...
+                  + this.WTp*r_mirror + this.WInaction*r_inaction) / 10000;           
+            
 
             this.PrevAction = tau_control;
 

@@ -63,7 +63,7 @@ agent.AgentOptions = agentOptions;
 stepsPerEp = env.MaxSteps; 
 
 % --- Phase 1: Critic-Only Warmup Options ---
-phase1Episodes = 30;
+phase1Episodes = 10;
 trainOptsPhase1 = rlTrainingOptions(...
     'MaxEpisodes', phase1Episodes, ...
     'MaxStepsPerEpisode', stepsPerEp, ...
@@ -92,7 +92,7 @@ agentOptions.ActorOptimizerOptions.LearnRate = 0;
 agent.AgentOptions = agentOptions;
 
 % Environment setup for Phase 1
-env.CurriculumStage = 2; 
+env.CurriculumStage = 3; 
 env.ForceZeroControl = false;
 
 % Run Phase 1 training (Critic updates its weights using Actor's fixed policy)
@@ -102,12 +102,11 @@ statsPhase1 = train(agent, env, trainOptsPhase1);
 fprintf('\n==================================================\n');
 fprintf('   PHASE 2: UNFREEZING ACTOR (FINE-TUNING AMPLITUDE)\n');
 fprintf('==================================================\n');
-
+env.CurriculumStage = 3; 
 % Unfreeze the Actor and restore its fine-tuning learning rate
 agentOptions = agent.AgentOptions;
 agentOptions.ActorOptimizerOptions.LearnRate = 5e-5; 
 agent.AgentOptions = agentOptions;
-
 % Run Phase 2 training seamlessly picking up where Phase 1 left off
 trainingStats = train(agent, env, trainOptsPhase2);%% 6. Archive Optimized Final Model Weights
 if ~exist('savedAgents', 'dir')

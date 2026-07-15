@@ -1,56 +1,61 @@
-%% TD3 AGENT (revised, with RNN)
+%% TD3 AGENT (Stabilized for Behavioral Cloning Fine-Tuning)
 function agent = TD3AgentdeepRL(env)
     obsInfo = getObservationInfo(env);
     actInfo = getActionInfo(env);
-
-    % --- Total training budget (must match trainDeepRL settings) ---
+    
+    % --- Total training budget ---
     totalEpisodes = 500;
     stepsPerEpisode = 400;
     totalSteps = totalEpisodes * stepsPerEpisode;   % 200,000
-
-    agtInitOpts = rlAgentInitializationOptions(NumHiddenUnit=256, UseRNN=true);
+    
+    % --- Pure Feedforward Initialization ---
+    agtInitOpts = rlAgentInitializationOptions(NumHiddenUnit=256, UseRNN=false);
     agtInitOpts.Normalization = 'rescale-zero-one';
-
+    
     agentOpts = rlTD3AgentOptions();
     tauMax = actInfo.UpperLimit;
-
-    % --- Exploration noise schedule ---
+    
+    % --- Tight Exploration Noise Schedule ---
+    % Drastically lowered from 0.3 to preserve precise phase alignment
     targetFractionRemaining = 0.15;
     decayHorizon = 0.75 * totalSteps;
     varianceDecayRate = -log(targetFractionRemaining) / decayHorizon;
-
-    agentOpts.ExplorationModel.Variance = 0.3 * tauMax;
-    agentOpts.ExplorationModel.VarianceDecayRate = varianceDecayRate;   % ~1.27e-5 for 200k steps
-    agentOpts.ExplorationModel.VarianceMin = 0.03 * tauMax;
-
-    % --- TD3-specific stability settings ---
+    
+    agentOpts.ExplorationModel.Variance = 0.05 * tauMax; 
+    agentOpts.ExplorationModel.VarianceDecayRate = varianceDecayRate;
+    agentOpts.ExplorationModel.VarianceMin = 0.005 * tauMax;
+    
+    % --- TD3-Specific Stability Settings ---
     agentOpts.PolicyUpdateFrequency = 2;
     agentOpts.TargetSmoothFactor = 0.005;
-    agentOpts.TargetPolicySmoothModel.Variance = 0.1 * tauMax;
-    agentOpts.TargetPolicySmoothModel.LowerLimit = -0.5 * tauMax;
-    agentOpts.TargetPolicySmoothModel.UpperLimit =  0.5 * tauMax;
+    
+    % Narrow target policy smoothing to prevent washing out high-frequency control
+    agentOpts.TargetPolicySmoothModel.Variance = 0.02 * tauMax;
+    agentOpts.TargetPolicySmoothModel.LowerLimit = -0.1 * tauMax;
+    agentOpts.TargetPolicySmoothModel.UpperLimit =  0.1 * tauMax;
+    
+    % --- Asymmetric Learning Rates ---
+    agentOpts.CriticOptimizerOptions(1).LearnRate = 2e-4;      
+    agentOpts.CriticOptimizerOptions(2).LearnRate = 2e-4;   
+    % --- Asymmetric Learning Rates & Weight Decay Protection ---
+    agentOpts.ActorOptimizerOptions.LearnRate = 5e-9;          
 
-    % --- Recurrent network requirement ---
-    % Required whenever UseRNN=true: tells TD3 how many consecutive
-    % transitions to unroll through per training update, so the LSTM
-    % can build up hidden state (i.e., infer tremor phase) instead of
-    % training on isolated single-step transitions.
-    % At dt = 1/40 s, a 4-8 Hz tremor cycle spans ~5-10 steps
-    agentOpts.SequenceLength = 32;
+    % FIX: Add L2 Regularization to anchor the actor's weights 
+    % This acts as a soft penalty that stops the actor from swinging too far from the base configurations
+    agentOpts.ActorOptimizerOptions.L2RegularizationFactor = 1e-4; 
 
-    % --- Learning rates ---
-    agentOpts.ActorOptimizerOptions.LearnRate = 5e-5;          % unchanged
-    agentOpts.CriticOptimizerOptions(1).LearnRate = 1e-4;      % lowered from 1e-4
-    agentOpts.CriticOptimizerOptions(2).LearnRate = 1e-4;      % lowered from 1e-4 (TD3 has 2 critics)
-
+    agentOpts.CriticOptimizerOptions(1).LearnRate = 9e-3;      
+    agentOpts.CriticOptimizerOptions(2).LearnRate = 9e-3;
+    
     agentOpts.ActorOptimizerOptions.GradientThreshold = 1;
     agentOpts.CriticOptimizerOptions(1).GradientThreshold = 1;
     agentOpts.CriticOptimizerOptions(2).GradientThreshold = 1;
-
+    
     agentOpts.MiniBatchSize = 128;
     agentOpts.ExperienceBufferLength = 1e6;
     agentOpts.SampleTime = env.dt;
     agentOpts.DiscountFactor = 0.99;
-
+    
+    % Instantiate the feedforward agent
     agent = rlTD3Agent(obsInfo, actInfo, agtInitOpts, agentOpts);
 end
