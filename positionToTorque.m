@@ -7,7 +7,7 @@ function [tau_total, thetadot, thetaddot] = positionToTorque(t, theta, p)
     %   wrist plant model:
     %
     %       J*thetaddot + 0.5*m*g*l*cos(theta) + tau_p = tau_total
-    %       tau_p = k0*thetadot + k1*theta + k2*(exp(k3*theta) - 1)
+    %       tau_p = k0*theta + k1*thetadot + k2*(exp(k3*theta) - 1)
     %
     %   INPUT
     %       t      - time vector (must be monotonically increasing)
@@ -38,8 +38,8 @@ function [tau_total, thetadot, thetaddot] = positionToTorque(t, theta, p)
     thetaddot = gradient(thetadot, t);
     
     % Nonlinear stiffness / damping torque term
-    tau_p = p.k0*thetadot + p.k1*theta + p.k2*(exp(p.k3*theta) - 1);
+    tau_p = p.k0*theta + p.k1*thetadot + p.k2*(exp(p.k3*theta) - 1);
     
     % Solve Eq. 2 for total applied torque
-    tau_total = p.J*thetaddot + 0.5*p.m*p.g*p.l*cos(theta) + tau_p;
+    tau_total = p.J*thetaddot + 0.5*p.m*p.g*p.l*cos(theta) - tau_p;
 end

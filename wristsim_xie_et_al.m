@@ -7,7 +7,7 @@
 %
 %   J*thetaddot + 0.5*m*g*l*cos(theta) + tau_p(t) = tau_t(t) + tau_v(t)
 %
-%   tau_p(t) = k0*thetadot + k1*theta + k2*[exp(k3*theta) - 1]
+%   tau_p(t) = k0*theta + k1*thetadot + k2*[exp(k3*theta) - 1]
 %
 % where theta is wrist angle, tau_v is voluntary motion torque, tau_t is
 % pathological tremor torque. No control torque, no feedforward, no EID --
@@ -19,10 +19,10 @@
 % NOTE: exact subject-specific values were not given in the excerpt
 % provided; these are representative, physiologically plausible
 % placeholders -- replace with real fitted values if you have them.
-m  = 0.40;    % effective hand mass [kg]
-l  = 0.08;    % effective moment arm to hand CoM [m]
-g  = 9.81;    % gravity [m/s^2]
-J  = 0.008;   % wrist+hand inertia [kg*m^2]
+m  = 0.43;    % effective hand mass [kg]
+l  = 0.18;    % effective moment arm to hand CoM [m]
+g  = 9.8;    % gravity [m/s^2]
+J  = 0.01;   % wrist+hand inertia [kg*m^2]
 
 k0 = 0.015;   % viscous damping coefficient [N*m*s/rad]
 k1 = 0.35;    % linear elastic stiffness [N*m/rad]
@@ -72,6 +72,7 @@ theta_generated = 0.2 * sin(2 * pi * 0.5 * t_grid);
 
 tau_v = @(tq) interp1(t_grid, tau_est, tq, 'pchip', 'extrap');
 
+tau_v = @(tq) interp1(t_grid, tau_est, tq, 'pchip', 'extrap');
 tremor_seq = generateWristTremor(t_grid, tremor_magnitude);
 tau_t      = @(tq) interp1(t_grid, tremor_seq, tq, 'linear', 'extrap');
 
@@ -80,9 +81,9 @@ function dx = wrist_plant(t, x, p, tau_v, tau_t)
     th    = x(1);
     thdot = x(2);
 
-    tau_p = p.k0*thdot + p.k1*th + p.k2*(exp(p.k3*th) - 1);
+    tau_p = p.k0*th + p.k1*thdot + p.k2*(exp(p.k3*th) - 1);
 
-    rhs = tau_t(t) + tau_v(t) - 0.5*p.m*p.g*p.l*cos(th) - tau_p;
+    rhs = tau_t(t) + tau_v(t) - 0.5*p.m*p.g*p.l*cos(th) + tau_p;
 
     thddot = rhs / p.J;
     dx = [thdot; thddot];
@@ -110,7 +111,6 @@ grid on;
 xlabel('Time (s)'); ylabel('\theta (rad)');
 title('Wrist Angle Response: With vs Without Tremor');
 legend('Without tremor (voluntary only)', 'With tremor', 'Location', 'best');
-arm1dof_sim(t_notr, theta_notr, t_trem, theta_trem);
 
 figure('Name','Applied torques','Color','w');
 plot(t_trem, arrayfun(tau_v, t_trem), 'LineWidth', 1.2); hold on;
@@ -142,6 +142,9 @@ title('Spectrum of \theta(t): With vs Without Tremor');
 legend('Without tremor', 'With tremor', 'Location', 'best');
 xline(f_t_hz(1), 'r--'); xline(f_t_hz(2), 'r--'); xline(0.5, 'r--')
 
+arm1dof_sim(t_notr, theta_notr, t_trem, theta_trem);
+
+
 % timeseries objects
 tau_v_full     = arrayfun(tau_v, Ts);
 tau_total_full = tau_v_full + arrayfun(tau_t, Ts);
@@ -164,51 +167,9 @@ fprintf('Simulation complete: two runs of the wrist plant model (Eq. 2), no cont
 fprintf('  Case 1: with tremor torque (tau_t active)\n');
 fprintf('  Case 2: without tremor torque (voluntary motion only)\n');
 
-Ts_kf = 0.0001;
-sys_c = ss(0, 1, 1, 0.01);      % continuous random-walk disturbance model
-sys_d = c2d(sys_c, Ts_kf);      % properly discretized for this sample rate
 
-
-%% ---------------- Automated gain sweep for inner PI ----------------
-%{
-
-
-P_values = [1, 2, 3, 4];
-I_values = [0.1, 0.3, 0.5];
-best_R = -inf; best_P = 0; best_I = 0;
-
-for i = 1:length(P_values)
-    for j = 1:length(I_values)
-        set_param('implementedWristModelVDS/PID Controller3', 'P', num2str(P_values(i)));
-        set_param('implementedWristModelVDS/PID Controller3', 'I', num2str(I_values(j)));
-
-        out = sim('implementedWristModelVDS');
-
-        final_output_sig = out.logsout{1};
-        tremor_sig       = out.logsout{4};
-        voluntary_sig    = out.logsout{5};
-
-        t_out = final_output_sig.Values.Time;  y_out  = final_output_sig.Values.Data;
-        t_trem = tremor_sig.Values.Time;       y_trem = tremor_sig.Values.Data;
-        t_volt = voluntary_sig.Values.Time;    y_volt = voluntary_sig.Values.Data;
-
-        dt = 0.001;
-        t_common = max([t_out(1), t_volt(1), t_trem(1)]) : dt : min([t_out(end), t_volt(end), t_trem(end)]);
-        y_out_u  = interp1(t_out, y_out, t_common, 'linear');
-        y_volt_u = interp1(t_volt, y_volt, t_common, 'linear');
-        y_trem_u = interp1(t_trem, y_trem, t_common, 'linear');
-
-        idx = t_common > 0.5;
-        R = 1 - rms(y_out_u(idx) - y_volt_u(idx)) / rms(y_trem_u(idx));
-
-        fprintf('P=%.2f, I=%.2f -> R=%.4f\n', P_values(i), I_values(j), R);
-
-        if R > best_R
-            best_R = R; best_P = P_values(i); best_I = I_values(j);
-        end
-    end
-end
-
-fprintf('\nBEST: P=%.2f, I=%.2f, R=%.4f\n', best_P, best_I, best_R);
-
-%}
+%% --- Estimate R from tremor-band power (PSD-based, no ground truth needed) ---
+Fs_ctrl = 1/dt_tremor;   % 40 Hz, matches your control-loop rate
+[pxx, f_psd] = pwelch(tau_total_full, [], [], [], Fs);
+tremor_band  = f_psd >= f_t_hz(1) & f_psd <= f_t_hz(2);
+R_est        = trapz(f_psd(tremor_band), pxx(tremor_band));
