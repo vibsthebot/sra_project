@@ -49,6 +49,9 @@ for ep = 1:numEpisodes
     % --- Initialize metric accumulators ---
     sum_abs_error = 0;   % Accumulates sum(|o - v|)
     sum_abs_tremor = 0;  % Accumulates sum(|t|)
+    sum_tot_error = 0;
+    sum_a = 0;
+    sum_t = 0;
     
     while ~isDone
         % Normalize observation and query network
@@ -74,13 +77,16 @@ for ep = 1:numEpisodes
         t = env.TremorSignal(currentTime);
         
         % Accumulate absolute deviations for the final equation calculation
-        sum_abs_error  = sum_abs_error + abs(o - v);
+        sum_abs_error  = sum_abs_error + abs((env.OpenLoopTrajectory(currentTime) - o)/(env.OpenLoopTrajectory(currentTime) - env.VoluntaryTorque(currentTime)));
+        sum_tot_error = sum_tot_error + abs(abs(t)-abs(action))/abs(t);
+        sum_a = sum_a + abs(env.OpenLoopTrajectory(currentTime) - o);
+        sum_t = sum_t + abs(env.OpenLoopTrajectory(currentTime) - env.VoluntaryTorque(currentTime));
         sum_abs_tremor = sum_abs_tremor + abs(t);
     end
     
     % --- Calculate Tremor Percentage Reduction (R) ---
     if sum_abs_tremor > 0
-        R = 1 - (sum_abs_error / sum_abs_tremor);
+        R = 1 - (sum_a / sum_t);
     else
         R = 0; % Edge case safety: avoid dividing by zero if tremor is inactive
     end
