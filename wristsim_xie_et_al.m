@@ -54,14 +54,13 @@ p.k0 = k0; p.k1 = k1; p.k2 = k2; p.k3 = k3;
 % a function of continuous t, so we generate once on the coarse 40 Hz grid
 % and interpolate for whatever t the solver asks for.
 tremor_magnitude = 0.6;      % scales wrist_max_torque inside the generator
-tspan            = [0, 5];   % seconds (also used below for simulation)
+tspan            = [0, 10];   % seconds (also used below for simulation)
 dt_tremor        = 1/40;     % reference's native control-loop rate (40 Hz)
 t_grid           = tspan(1):dt_tremor:tspan(2);
 
 % Random reference trajectory (radians) -> inverse dynamics -> tau_v(t)
 theta_generated = generateWristTrajectory(t_grid);
 [tau_est, thetadot_est, ~] = positionToTorque(t_grid, theta_generated, p);
-tau_v = @(t) 0.25*sin(2*pi*0.25*t) + 0.10*sin(2*pi*0.4*t);
 
 tau_v = @(tq) interp1(t_grid, tau_est, tq, 'pchip', 'extrap');
 tremor_seq = generateWristTremor(t_grid, tremor_magnitude);
@@ -93,15 +92,19 @@ opts  = odeset('RelTol',1e-8,'AbsTol',1e-10,'MaxStep',1e-3);
 
 theta_trem = x_trem(:,1);
 theta_notr = x_notr(:,1);
+thetadot_trem = x_trem(:,2);
+thetadot_notr = x_notr(:,2);
+
 
 %% Plots 
 figure('Name','Wrist angle: with vs without tremor','Color','w');
 plot(t_notr, theta_notr, 'g-', 'LineWidth', 3); hold on;
-plot(t_trem, theta_trem, 'b-', 'LineWidth', 1.2);
+plot(t_trem, theta_trem, 'b-', 'LineWidth', 1.2); hold on;
+plot(t_grid, theta_generated, 'r--', 'LineWidth', 1.2);
 grid on;
 xlabel('Time (s)'); ylabel('\theta (rad)');
 title('Wrist Angle Response: With vs Without Tremor');
-legend('Without tremor (voluntary only)', 'With tremor', 'Location', 'best');
+legend('Without tremor (voluntary only)', 'With tremor', 'Base Trajectory','Location', 'best');
 
 figure('Name','Applied torques','Color','w');
 plot(t_trem, arrayfun(tau_v, t_trem), 'LineWidth', 1.2); hold on;
@@ -130,32 +133,50 @@ xlim([0 12]);
 grid on;
 xlabel('Frequency (Hz)'); ylabel('|\Theta(f)|');
 title('Spectrum of \theta(t): With vs Without Tremor');
+xline(f_t_hz(1), 'r--'); xline(f_t_hz(2), 'r--'); 
 legend('Without tremor', 'With tremor', 'Location', 'best');
-xline(f_t_hz(1), 'r--'); xline(f_t_hz(2), 'r--'); xline(0.5, 'r--')
+
 
 arm1dof_sim(t_notr, theta_notr, t_trem, theta_trem);
 
 
 % timeseries objects
 tau_v_full     = arrayfun(tau_v, Ts);
-tau_total_full = tau_v_full + arrayfun(tau_t, Ts);
+tau_t_full = arrayfun(tau_t, Ts);
+tau_total_full = tau_v_full + tau_t_full;
 
 % Simulink "From Workspace" structs (Format = Structure)
 voluntary_torque_simin.time            = Ts;
 voluntary_torque_simin.signals.values  = tau_v_full(:);
 voluntary_torque_simin.signals.dimensions  = 1;
 
+tremor_torque_simin.time            = Ts;
+tremor_torque_simin.signals.values  = tau_t_full(:);
+tremor_torque_simin.signals.dimensions  = 1;
+
+
 total_torque_simin.time            = Ts;
 total_torque_simin.signals.values  = tau_total_full(:);
 total_torque_simin.signals.dimensions  = 1;
+
+%{
+thetadot_trem_uniform = interp1(t_trem, thetadot_trem, Ts, 'linear');
+
+thetadot_simin.time = Ts;
+thetadot_simin.signals.values = thetadot_trem_uniform(:);
+thetadot_simin.signals.dimensions = 1;
+
+theta_trem_uniform = interp1(t_trem, theta_trem, Ts, 'linear');
+
+theta_simin.time = Ts;
+theta_simin.signals.values = theta_trem_uniform(:);
+theta_simin.signals.dimensions = 1;
+
+%}
 
 fprintf('Simulation complete: two runs of the wrist plant model (Eq. 2), no control applied.\n');
 fprintf('  Case 1: with tremor torque (tau_t active)\n');
 fprintf('  Case 2: without tremor torque (voluntary motion only)\n');
 
 
-%% --- Estimate R from tremor-band power (PSD-based, no ground truth needed) ---
-Fs_ctrl = 1/dt_tremor;   % 40 Hz, matches your control-loop rate
-[pxx, f_psd] = pwelch(tau_total_full, [], [], [], Fs);
-tremor_band  = f_psd >= f_t_hz(1) & f_psd <= f_t_hz(2);
-R_est        = trapz(f_psd(tremor_band), pxx(tremor_band));
+
