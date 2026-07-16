@@ -13,7 +13,7 @@
 % pathological tremor torque. No control torque, no feedforward, no EID --
 % just the open-loop wrist plant driven by voluntary + tremor input.
 
-clear; clc; close all;
+%clear; clc; close all;
 
 %% ---------------- Model parameters ----------------
 % NOTE: exact subject-specific values were not given in the excerpt
@@ -26,8 +26,8 @@ J  = 0.008;   % wrist+hand inertia [kg*m^2]
 
 k0 = 0.015;   % viscous damping coefficient [N*m*s/rad]
 k1 = 0.35;    % linear elastic stiffness [N*m/rad]
-k2 = 0.08;    % nonlinear (soft-tissue stiffening) coefficient [N*m]
-k3 = 4.0;     % nonlinear stiffening rate [1/rad]
+k2 = 0.00;    % nonlinear (soft-tissue stiffening) coefficient [N*m]
+k3 = 0.1;     % nonlinear stiffening rate [1/rad]
 
 %% Frequency bands (Eq. 1)
 Omega_v = [0, pi];        % voluntary motion band [rad/s] -> 0-0.5 Hz
@@ -54,13 +54,22 @@ p.k0 = k0; p.k1 = k1; p.k2 = k2; p.k3 = k3;
 % a function of continuous t, so we generate once on the coarse 40 Hz grid
 % and interpolate for whatever t the solver asks for.
 tremor_magnitude = 0.6;      % scales wrist_max_torque inside the generator
-tspan            = [0, 5];   % seconds (also used below for simulation)
+tspan            = [0, 60];   % seconds (also used below for simulation)
 dt_tremor        = 1/40;     % reference's native control-loop rate (40 Hz)
 t_grid           = tspan(1):dt_tremor:tspan(2);
 
 % Random reference trajectory (radians) -> inverse dynamics -> tau_v(t)
-theta_generated = generateWristTrajectory(t_grid);
+
+%theta_generated = generateWristTrajectory(t_grid);
+%[tau_est, thetadot_est, ~] = positionToTorque(t_grid, theta_generated, p);
+
+% Clean, smooth 0.5 Hz voluntary sine wave movement
+theta_generated = 0.2 * sin(2 * pi * 0.5 * t_grid); 
+
+% Recalculate smooth torque without derivative spikes
 [tau_est, thetadot_est, ~] = positionToTorque(t_grid, theta_generated, p);
+
+
 tau_v = @(tq) interp1(t_grid, tau_est, tq, 'pchip', 'extrap');
 
 tremor_seq = generateWristTremor(t_grid, tremor_magnitude);
@@ -142,6 +151,11 @@ voluntary_torque_simin.time            = Ts;
 voluntary_torque_simin.signals.values  = tau_v_full(:);
 voluntary_torque_simin.signals.dimensions  = 1;
 
+tremor_torque_simin.time = Ts;
+tau_t_full = arrayfun(tau_t, Ts);
+tremor_torque_simin.signals.values = tau_t_full(:);
+tremor_torque_simin.signals.dimensions = 1;
+
 total_torque_simin.time            = Ts;
 total_torque_simin.signals.values  = tau_total_full(:);
 total_torque_simin.signals.dimensions  = 1;
@@ -149,3 +163,52 @@ total_torque_simin.signals.dimensions  = 1;
 fprintf('Simulation complete: two runs of the wrist plant model (Eq. 2), no control applied.\n');
 fprintf('  Case 1: with tremor torque (tau_t active)\n');
 fprintf('  Case 2: without tremor torque (voluntary motion only)\n');
+
+Ts_kf = 0.0001;
+sys_c = ss(0, 1, 1, 0.01);      % continuous random-walk disturbance model
+sys_d = c2d(sys_c, Ts_kf);      % properly discretized for this sample rate
+
+
+%% ---------------- Automated gain sweep for inner PI ----------------
+%{
+
+
+P_values = [1, 2, 3, 4];
+I_values = [0.1, 0.3, 0.5];
+best_R = -inf; best_P = 0; best_I = 0;
+
+for i = 1:length(P_values)
+    for j = 1:length(I_values)
+        set_param('implementedWristModelVDS/PID Controller3', 'P', num2str(P_values(i)));
+        set_param('implementedWristModelVDS/PID Controller3', 'I', num2str(I_values(j)));
+
+        out = sim('implementedWristModelVDS');
+
+        final_output_sig = out.logsout{1};
+        tremor_sig       = out.logsout{4};
+        voluntary_sig    = out.logsout{5};
+
+        t_out = final_output_sig.Values.Time;  y_out  = final_output_sig.Values.Data;
+        t_trem = tremor_sig.Values.Time;       y_trem = tremor_sig.Values.Data;
+        t_volt = voluntary_sig.Values.Time;    y_volt = voluntary_sig.Values.Data;
+
+        dt = 0.001;
+        t_common = max([t_out(1), t_volt(1), t_trem(1)]) : dt : min([t_out(end), t_volt(end), t_trem(end)]);
+        y_out_u  = interp1(t_out, y_out, t_common, 'linear');
+        y_volt_u = interp1(t_volt, y_volt, t_common, 'linear');
+        y_trem_u = interp1(t_trem, y_trem, t_common, 'linear');
+
+        idx = t_common > 0.5;
+        R = 1 - rms(y_out_u(idx) - y_volt_u(idx)) / rms(y_trem_u(idx));
+
+        fprintf('P=%.2f, I=%.2f -> R=%.4f\n', P_values(i), I_values(j), R);
+
+        if R > best_R
+            best_R = R; best_P = P_values(i); best_I = I_values(j);
+        end
+    end
+end
+
+fprintf('\nBEST: P=%.2f, I=%.2f, R=%.4f\n', best_P, best_I, best_R);
+
+%}
