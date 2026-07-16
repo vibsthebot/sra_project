@@ -11,7 +11,7 @@ p.TremorMagnitude = 0.3;
 dt = 1/40;       % RL step size (agent decision rate)
 TauMax = p.TremorMagnitude;
 TrajectoryLength = 10;
-T = 0.02;
+T = 1/40;
 A = [1 T; 0 1];
 B = [T^2/2 0; 0 T];
 C = [1 0];
@@ -90,7 +90,7 @@ for i = 1:numEpisodes
     % Plotting results
     figure(1); clf;
     t_graph = 0:dt:TrajectoryLength;
-    plot(t_graph, ReferenceTrajectory(t_graph), 'k:', 'LineWidth', 1.5); hold on;
+    plot(t_graph, ReferenceTrajectory(t_graph), 'g-', 'LineWidth', 1.5); hold on;
     plot(t_graph, OpenLoopTrajectory(t_graph), 'b-', 'LineWidth', 1.5);
     plot(t_graph, ClosedLoopTrajectory(t_graph), 'r--', 'LineWidth', 1.5);
     legend('Voluntary Reference', 'Open Loop (With Tremor)', 'Closed Loop (Kalman Feedback)');
