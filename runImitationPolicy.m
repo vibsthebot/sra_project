@@ -7,7 +7,7 @@ clear; clc;
 
 %% ---- Config ----
 pretrainedFile = 'pretrainedActorBC.mat';
-numEpisodes    = 10;     
+numEpisodes    = 50;     
 pauseBetweenEpisodes = 1.0;   
 
 %% ---- Physical parameters ----
@@ -39,8 +39,8 @@ end
 %% ---- Run episodes ----
 episodeRewards = zeros(1, numEpisodes);
 episodeReductions = zeros(1, numEpisodes); % Array to store R per episode
-
 for ep = 1:numEpisodes
+    rng(ep);
     obs = reset(env);   
     isDone = false;
     totalReward = 0;
@@ -82,11 +82,12 @@ for ep = 1:numEpisodes
         sum_a = sum_a + abs(env.OpenLoopTrajectory(currentTime) - o);
         sum_t = sum_t + abs(env.OpenLoopTrajectory(currentTime) - env.VoluntaryTorque(currentTime));
         sum_abs_tremor = sum_abs_tremor + abs(t);
+        num = abs(o - env.ReferenceTrajectory(currentTime));
+        den = abs(env.OpenLoopTrajectory(currentTime) - env.ReferenceTrajectory(currentTime));
     end
-    
     % --- Calculate Tremor Percentage Reduction (R) ---
     if sum_abs_tremor > 0
-        R = 1 - (sum_a / sum_t);
+        R = 1 - (sum_a/sum_t);
     else
         R = 0; % Edge case safety: avoid dividing by zero if tremor is inactive
     end
