@@ -22,25 +22,23 @@ Q_kf = [0.1  0;
 R_kf = 0.001;
 [~,L,~] = kalman(sys_d, Q_kf, R_kf);
 est_sys = ss(A - L*C, L, C, 0, T);
-
 [mag, phase, wout] = bode(est_sys);
-
 mag_dB = 20*log10(mag);
 freq_hz = wout / (2*pi);
-
 % Find where the response crosses -3dB (the cutoff)
 idx_3dB = find(mag_dB <= -3, 1, 'first');
-
 % Explicit check at your actual tremor and voluntary frequencies
 tremor_freq_hz = 8;
 voluntary_freq_hz = 1;
-
 [mag_t, ~] = bode(est_sys, 2*pi*tremor_freq_hz);
 [mag_v, ~] = bode(est_sys, 2*pi*voluntary_freq_hz);
+
+% --- Array to hold Tremor Reduction (R) values for all episodes ---
+R_results = zeros(numEpisodes, 1);
+
 for i = 1:numEpisodes
     rng(i)
     % --- MAIN SCRIPT EXECUTION ---
-    
     
     % Pass parameters to your generation function
     [ReferenceTrajectory, VoluntaryTorque, TremorSignal] = generateEpisodeSignals(p, dt, TrajectoryLength);
@@ -63,15 +61,14 @@ for i = 1:numEpisodes
     raw_tremor_dev = abs(theta_ol_vals - theta_ref_vals);
     % Sum-based reduction calculation matching your BC pipeline
     error = 0;
-    for i = 1:length(t)
-        dena = theta_ol_vals(i) - theta_ref_vals(i);
-        numa = theta_cl_vals(i) - theta_ref_vals(i);
+    for step_idx = 1:length(t)
+        dena = theta_ol_vals(step_idx) - theta_ref_vals(step_idx);
+        numa = theta_cl_vals(step_idx) - theta_ref_vals(step_idx);
         ratio = abs(numa)/abs(dena);
         if ratio > 1
             ratio = 0.1;
         end
         error = error + ratio;
-        
     end
     sum_residual = abs(sum(residual_cl));
     sum_baseline = abs(sum(raw_tremor_dev));
@@ -82,10 +79,12 @@ for i = 1:numEpisodes
         R = 0;
     end
     R_pct = R * 100;
-    % Print evaluation to console
-    fprintf('\n=========================================\n');
-    fprintf('Simulation Tremor Reduction (R): %.2f%%\n', R_pct);
-    fprintf('=========================================\n');
+    
+    % Save result to the array
+    R_results(i) = R_pct;
+    
+    % Print individual episode evaluation to console
+    fprintf('Episode %d/%d - Tremor Reduction (R): %.2f%%\n', i, numEpisodes, R_pct);
     
     % Plotting results
     figure(1); clf;
@@ -96,9 +95,32 @@ for i = 1:numEpisodes
     legend('Voluntary Reference', 'Open Loop (With Tremor)', 'Closed Loop (Kalman Feedback)');
     xlabel('Time (s)');
     ylabel('Position (rad)');
-    title(sprintf('Wrist Trajectory Simulation - %.2f%% Tremor Reduction', R_pct));
+    title(sprintf('Episode %d: Wrist Trajectory Simulation - %.2f%% Tremor Reduction', i, R_pct));
     grid on;
+    drawnow; % Forces the plot window to update live
 end
+
+% --- CALCULATE AGGREGATE STATISTICS ---
+mean_R = mean(R_results);
+std_R = std(R_results);
+
+% Calculate 95% Confidence Interval using standard normal distribution approximation (z = 1.96)
+sem = std_R / sqrt(numEpisodes);
+margin_of_error = 1.96 * sem;
+ci_lower = mean_R - margin_of_error;
+ci_upper = mean_R + margin_of_error;
+
+% --- PRINT FINAL RUN STATISTICS ---
+fprintf('\n=========================================\n');
+fprintf('         FINAL RUN STATISTICS            \n');
+fprintf('=========================================\n');
+fprintf('Number of Trials:         %d\n', numEpisodes);
+fprintf('Mean Tremor Reduction (R): %.2f%%\n', mean_R);
+fprintf('Standard Deviation:       ±%.2f%%\n', std_R);
+fprintf('95%% Confidence Interval:   [%.2f%%, %.2f%%]\n', ci_lower, ci_upper);
+fprintf('=========================================\n');
+
+
 % --- LOCAL FUNCTIONS ---
 function dState = wrist_dynamics(p, ~, state, tau_control, tau_t_step, tau_v_step)
     th = state(1);
@@ -167,7 +189,6 @@ function ClosedLoopTrajectory = generateTrajectoryVDS(ReferenceTrajectory, Volun
     zeta = 0.9;   % damping ratio (close to critically damped)
     Kp = p.J * wn^2;
     Kd = 2 * zeta * p.J * wn;
-
     
     % --- Initialize Simulink Model ---
     modelName = 'filterVDS'; 
@@ -209,7 +230,6 @@ function ClosedLoopTrajectory = generateTrajectoryVDS(ReferenceTrajectory, Volun
         VDSSignal = zeros(nSteps, 1); % Fixed: changed from zeros(nSteps) to column vector
     end
     
-
     for i = 1:nSteps-1
         tt = tFine(i);
     
@@ -223,7 +243,6 @@ function ClosedLoopTrajectory = generateTrajectoryVDS(ReferenceTrajectory, Volun
         tau_corrective = Kp*(theta_ref_step - actual_theta) - Kd*actual_theta_dot;
         
         tau_net = tau_vds_step + tau_corrective;
-
         % 4. Pass the stabilized net torque to the dynamics
         k_1 = wrist_dynamics(p, tt,       x,             tau_net, 0, 0);
         k_2 = wrist_dynamics(p, tt + h/2, x + (h/2)*k_1, tau_net, 0, 0);

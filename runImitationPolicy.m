@@ -2,18 +2,14 @@
 %
 % Runs the behavioral-cloning pretrained network directly against the
 % REAL deepRLEnvironment and calculates the Tremor Percentage Reduction (R).
-
 clear; clc;
-
 %% ---- Config ----
 pretrainedFile = 'pretrainedActorBC.mat';
 numEpisodes    = 50;     
 pauseBetweenEpisodes = 1.0;   
-
 %% ---- Physical parameters ----
 p.m = 0.43; p.l = 0.18; p.g = 9.8; p.J = 0.01;
 p.k0 = -0.4; p.k1 = -0.2; p.k2 = 0.5; p.k3 = -1.3;
-
 %% ---- Load pretrained network ----
 if ~isfile(pretrainedFile)
     error('%s not found. Run pretrainImitation.m first.', pretrainedFile);
@@ -23,19 +19,16 @@ net = S.net;
 obsLow = S.obsLow;
 obsHigh = S.obsHigh;
 tauMax_bc = S.tauMax;
-
 %% ---- Create environment ----
 env = deepRLEnvironment(p);
 env.ForceZeroControl = false;   
 env.PlotPauseSeconds = pauseBetweenEpisodes;
-
 actInfo = getActionInfo(env);
 if abs(tauMax_bc - actInfo.UpperLimit) > 1e-6
     warning(['tauMax mismatch: BC pretraining used %.4f, environment uses %.4f. ' ...
         'Network torque output will be scaled incorrectly.'], ...
         tauMax_bc, actInfo.UpperLimit);
 end
-
 %% ---- Run episodes ----
 episodeRewards = zeros(1, numEpisodes);
 episodeReductions = zeros(1, numEpisodes); % Array to store R per episode
@@ -99,9 +92,34 @@ for ep = 1:numEpisodes
         ep, numEpisodes, totalReward, stepCount, episodeReductions(ep));
 end
 
+% --- CALCULATE STATS AND 95% CONFIDENCE INTERVAL ---
+mean_R = mean(episodeReductions);
+std_R = std(episodeReductions);
+
+% Standard Error of the Mean (SEM)
+sem_R = std_R / sqrt(numEpisodes);
+
+% Margin of error using normal distribution approximation (z* = 1.96)
+margin_of_error_R = 1.96 * sem_R;
+ci_lower_R = mean_R - margin_of_error_R;
+ci_upper_R = mean_R + margin_of_error_R;
+
+% Reward stats (optional confidence interval)
+mean_rew = mean(episodeRewards);
+std_rew = std(episodeRewards);
+sem_rew = std_rew / sqrt(numEpisodes);
+margin_of_error_rew = 1.96 * sem_rew;
+ci_lower_rew = mean_rew - margin_of_error_rew;
+ci_upper_rew = mean_rew + margin_of_error_rew;
+
 fprintf('\n======================= FINAL RESULTS =======================\n');
 fprintf('Mean Reward over %d episodes: %.4f (std: %.4f)\n', ...
-    numEpisodes, mean(episodeRewards), std(episodeRewards));
+    numEpisodes, mean_rew, std_rew);
+fprintf('Reward 95%% CI              : [%.4f, %.4f]\n', ...
+    ci_lower_rew, ci_upper_rew);
+fprintf('-------------------------------------------------------------\n');
 fprintf('Mean Tremor Reduction (R)  : %.2f%% (std: %.2f%%)\n', ...
-    mean(episodeReductions), std(episodeReductions));
+    mean_R, std_R);
+fprintf('Tremor Reduction 95%% CI    : [%.2f%%, %.2f%%]\n', ...
+    ci_lower_R, ci_upper_R);
 fprintf('=============================================================\n');
