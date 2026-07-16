@@ -15,7 +15,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         k3 = -1.3       % nonlinear stiffening rate [1/rad]
 
         dt = 1/40       % RL step size (agent decision rate)
-        TauMax = 2.0     % max assistive/control actuator torque to match max tremor magnitude
+        TauMax = 0.3     % max assistive/control actuator torque to match max tremor magnitude
 
     % RL state
         theta
