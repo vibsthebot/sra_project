@@ -64,6 +64,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         FigHandleTorque
         LineTremorTorque
         LineControlTorque
+        LineNetTorque
     end
     
     methods
@@ -240,6 +241,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             if ~isempty(this.LineTremorTorque) && isvalid(this.LineTremorTorque)
                 clearpoints(this.LineTremorTorque);
                 clearpoints(this.LineControlTorque);
+                clearpoints(this.LineNetTorque);
             end
             
             initialObs = [this.theta; this.theta_dot; theta_ref; theta_ref_dot]; 
@@ -356,6 +358,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
                 ax2 = axes(this.FigHandleTorque);
                 this.LineTremorTorque  = animatedline(ax2, 'Color', [0.85 0.33 0.10], 'LineWidth', 1.5, 'DisplayName', 'Tremor torque \tau_t');
                 this.LineControlTorque = animatedline(ax2, 'Color', [0 0.45 0.74], 'LineWidth', 1.5, 'DisplayName', 'RL control torque \tau_{control}');
+                this.LineNetTorque = animatedline(ax2, 'Color', [0 0 0], 'LineWidth', 2, 'DisplayName', 'Net Torque \tau_{net}');
                 xlabel(ax2, 'Time (s)');
                 ylabel(ax2, 'Torque (N\cdotm)');
                 title(ax2, 'Tremor Disturbance vs RL Agent Output');
@@ -365,7 +368,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
 
             addpoints(this.LineTremorTorque, this.CurrentTime, tau_t_now);
             addpoints(this.LineControlTorque, this.CurrentTime, tau_control);
-
+            addpoints(this.LineNetTorque, this.CurrentTime, tau_control + tau_t_now);
             drawnow limitrate;
         end
     end

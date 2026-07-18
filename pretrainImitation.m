@@ -71,7 +71,7 @@ for ep = 1:numEpisodes
 
     theta_ref = generateWristTrajectory(t);
     [tau_v, ~, ~] = positionToTorque(t, theta_ref, p);
-    tau_t = generateWristTremor(t, 0.8);
+    tau_t = generateWristTremor(t, 0.6);
 
     ReferenceTrajectory = @(x) interp1(t, theta_ref, x, 'pchip', 'extrap');
     VoluntaryTorque     = @(x) interp1(t, tau_v,     x, 'pchip', 'extrap');
@@ -200,7 +200,7 @@ fprintf('Saved pretrained network to pretrainedActorBC.mat\n');
 
 fprintf('Running held-out test episode for plotting...\n');
 
-testTremorMag = 0.8;
+testTremorMag = 0.6;
 
 theta_ref_test = generateWristTrajectory(t);
 [tau_v_test, ~, ~] = positionToTorque(t, theta_ref_test, p);
@@ -279,7 +279,7 @@ numEvalEpisodes = 10;
 fprintf('Running %d evaluation episodes with the trained BC network...\n', numEvalEpisodes);
 
 for ep = 1:numEvalEpisodes
-    tremorMag_ev = 0.8;
+    tremorMag_ev = 0.6;
 
     theta_ref_ev = generateWristTrajectory(t);
     [tau_v_ev, ~, ~] = positionToTorque(t, theta_ref_ev, p);
