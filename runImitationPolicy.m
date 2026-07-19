@@ -5,7 +5,7 @@
 clear; clc;
 %% ---- Config ----
 pretrainedFile = 'pretrainedActorBC.mat';
-numEpisodes    = 50;     
+numEpisodes    = 1;     
 pauseBetweenEpisodes = 1.0;   
 %% ---- Physical parameters ----
 p.m = 0.43; p.l = 0.18; p.g = 9.8; p.J = 0.01;

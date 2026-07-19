@@ -1,4 +1,4 @@
-numEpisodes = 50;
+numEpisodes = 1;
 p.m  = 0.43;      % effective hand mass [kg]
 p.l  = 0.18;      % effective moment arm to hand CoM [m]
 p.g  = 9.8;      % gravity [m/s^2]
@@ -89,9 +89,9 @@ for i = 1:numEpisodes
     % Plotting results
     figure(1); clf;
     t_graph = 0:dt:TrajectoryLength;
-    plot(t_graph, ReferenceTrajectory(t_graph), 'g-', 'LineWidth', 1.5); hold on;
-    plot(t_graph, OpenLoopTrajectory(t_graph), 'b-', 'LineWidth', 1.5);
-    plot(t_graph, ClosedLoopTrajectory(t_graph), 'r--', 'LineWidth', 1.5);
+    plot(t_graph, ReferenceTrajectory(t_graph), 'b-', 'LineWidth', 2); hold on;
+    plot(t_graph, OpenLoopTrajectory(t_graph), 'Color',  [1 0.5 0], 'LineStyle', '-', 'LineWidth', 2);
+    plot(t_graph, ClosedLoopTrajectory(t_graph), 'r-', 'LineWidth', 2);
     legend('Voluntary Reference', 'Open Loop (With Tremor)', 'Closed Loop (Kalman Feedback)');
     xlabel('Time (s)');
     ylabel('Position (rad)');

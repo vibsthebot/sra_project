@@ -335,9 +335,10 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             if isempty(this.FigHandle) || ~isvalid(this.FigHandle)
                 this.FigHandle = figure('Name', 'Real-Time Wrist Tracking', 'NumberTitle', 'off');
                 ax = axes(this.FigHandle);
-                this.LineTheta    = animatedline(ax, 'Color', 'r', 'LineWidth', 1.5, 'DisplayName', 'Actual \theta');
-                this.LineRef      = animatedline(ax, 'Color', 'b', 'LineStyle', '--', 'LineWidth', 1.5, 'DisplayName', 'Reference \theta_{ref} (voluntary only)');
-                this.LineOpenLoop = animatedline(ax, 'Color', [0.4 0.4 0.4], 'LineStyle', ':', 'LineWidth', 1.5, 'DisplayName', 'Open-loop \theta (voluntary+tremor, no control)');
+                
+                this.LineRef      = animatedline(ax, 'Color', 'b', 'LineStyle', '-', 'LineWidth', 2, 'DisplayName', 'Reference \theta_{ref} (voluntary only)');
+                this.LineTheta    = animatedline(ax, 'Color', 'r', 'LineWidth', 2, 'DisplayName', 'Actual \theta');
+                %this.LineOpenLoop = animatedline(ax, 'Color',  [1 0.5 0], 'LineStyle', '-', 'LineWidth', 2, 'DisplayName', 'Open-loop \theta (voluntary+tremor, no control)');
                 xlabel(ax, 'Time (s)');
                 ylabel(ax, 'Angle (rad)');
                 title(ax, 'Trajectory Tracking Status');
@@ -345,9 +346,10 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
                 grid(ax, 'on');
             end
             
-            addpoints(this.LineTheta, this.CurrentTime, this.theta);
+            
             addpoints(this.LineRef, this.CurrentTime, theta_ref);
-            addpoints(this.LineOpenLoop, this.CurrentTime, theta_openloop);
+            addpoints(this.LineTheta, this.CurrentTime, this.theta);
+            %addpoints(this.LineOpenLoop, this.CurrentTime, theta_openloop);
             
             drawnow limitrate;
         end
