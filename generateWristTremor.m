@@ -11,7 +11,7 @@ function torque_seq = generateWristTremor(t_vector, tremor_magnitude)
 %      magnitude of the ampl_1/ampl_2 dB draws, so every trial peaks at
 %      exactly wrist_max_torque regardless of what was sampled. Kept
 %      as-is to match the paper's method exactly.
-
+    rng(1);
     first_harmonics_interval  = [4, 6];   % Hz
     second_harmonics_interval = [8, 10];  % Hz
     wrist_max_torque = 0.5 * tremor_magnitude; % Nm, wrist flex/ext limit
