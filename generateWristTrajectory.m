@@ -14,7 +14,6 @@ function theta = generateWristTrajectory(t, nWaypoints, thetaMin, thetaMax)
             t = 0:1/40:10;
             toplot = true;
     end
-    rng(1);
     if nargin < 2 || isempty(nWaypoints)
             nWaypoints = 10;
     end

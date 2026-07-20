@@ -205,7 +205,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             % Episode termination
             isOutOfBounds = abs(this.theta) > pi/2 || abs(this.theta_dot) > 14;
             isTimeUp = this.StepCount >= this.MaxSteps;
-            isOutOfBounds = false;
+            
             isDone = isOutOfBounds || isTimeUp;
             
             if isOutOfBounds
@@ -261,7 +261,6 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
         end
         
         function generateEpisodeSignals(this)
-            rng(2);
             dtRef = this.dt;
             t = (0:dtRef:this.TrajectoryLength)';
             
