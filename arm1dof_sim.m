@@ -51,6 +51,22 @@ end
     colTrem = [0.85 0.33 0.10];   % orange - tremor
     colBase = [0.25 0.25 0.25];   % dark gray - base joint
 
+% Subtle guide circle showing the arm's reach envelope
+    thetaCircle = linspace(0, 2*pi, 100);
+    plot(ax, L*cos(thetaCircle), L*sin(thetaCircle), ':', ...
+        'Color', [0.85 0.85 0.85], 'LineWidth', 1, 'HandleVisibility', 'off');
+
+% Trail buffers (fading history of joint positions)
+    trailLen = 15;
+    trail1x = nan(1, trailLen); trail1y = nan(1, trailLen);
+    trail2x = nan(1, trailLen); trail2y = nan(1, trailLen);
+    trail1 = scatter(ax, trail1x, trail1y, 18, colVol, 'filled', ...
+        'MarkerFaceAlpha', 'flat', 'AlphaData', zeros(1,trailLen), ...
+        'HandleVisibility', 'off');
+    trail2 = scatter(ax, trail2x, trail2y, 18, colTrem, 'filled', ...
+        'MarkerFaceAlpha', 'flat', 'AlphaData', zeros(1,trailLen), ...
+        'HandleVisibility', 'off');
+
 % Initialize graphic handles
 % Base joint now has HandleVisibility turned off to keep it out of the legend
     plot(ax, 0, 0, 'o', 'MarkerSize', 10, 'MarkerFaceColor', colBase, ...
@@ -91,6 +107,12 @@ for frame = 1:length(t_env)
         set(joint1, 'XData', x1, 'YData', y1);
         set(line2, 'XData', [0, x2], 'YData', [0, y2]);
         set(joint2, 'XData', x2, 'YData', y2);
+% Shift trail buffers and append newest point, fading older ones
+        trail1x = [trail1x(2:end), x1]; trail1y = [trail1y(2:end), y1];
+        trail2x = [trail2x(2:end), x2]; trail2y = [trail2y(2:end), y2];
+        fadeAlpha = linspace(0, 0.5, trailLen);
+        set(trail1, 'XData', trail1x, 'YData', trail1y, 'AlphaData', fadeAlpha);
+        set(trail2, 'XData', trail2x, 'YData', trail2y, 'AlphaData', fadeAlpha);
 % Update time indicator
         set(timeText, 'String', sprintf('t = %.1f s', t_env(frame)));
 % Reinforce viewport locking limits

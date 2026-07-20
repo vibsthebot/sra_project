@@ -88,7 +88,7 @@ theta_notr = x_notr(:,1);
 thetadot_trem = x_trem(:,2);
 thetadot_notr = x_notr(:,2);
 
-%% Plots 
+%% Plots
 figure('Name','Wrist angle: with vs without tremor','Color','w');
 plot(t_notr, theta_notr, 'g-', 'LineWidth', 3); hold on;
 plot(t_trem, theta_trem, 'b-', 'LineWidth', 1.2); hold on;
@@ -110,7 +110,7 @@ ax = gca;
 ax.Units = 'normalized';
 ax.Position = [0.12 0.15 0.80 0.75];
 % Legend placed AFTER positioning and locked to 'northeast'
-legend('\tau_v (voluntary)', '\tau_t (tremor)', 'Location', 'northeast'); 
+legend('\tau_v (voluntary)', '\tau_t (tremor)', 'Location', 'northeast');
 if export
     exportgraphics(gcf, 'appliedWristTorques.png', 'Resolution', 300, 'Padding', 'figure');
 end
@@ -144,15 +144,34 @@ Y_notr = fft(theta_notr_uniform - mean(theta_notr_uniform));
 f  = (0:N-1)*(Fs/N);
 half = 1:floor(N/2);
 
-figure('Name','Spectrum: with vs without tremor','Color','w');
-plot(f(half), abs(Y_notr(half))/N, 'g-', 'LineWidth', 1.2); hold on;
-plot(f(half), abs(Y_trem(half))/N, 'b-', 'LineWidth', 1.2);
+% Figure 4: Spectrum comparison, with vs without tremor
+% Bold, high-contrast ("clashing") color pair so the two curves are
+% unmistakable even on a small slide thumbnail.
+colNoTrem = [0.85 0.00 0.85];   % magenta
+colTrem   = [0.10 0.75 0.75];   % cyan
+
+figure('Name','Spectrum: with vs without tremor','Color','w', fig_opts{:});
+plot(f(half), abs(Y_trem(half))/N, '-', 'LineWidth', 2.5, 'Color', colTrem); hold on;
+plot(f(half), abs(Y_notr(half))/N, '-', 'LineWidth', 2.5, 'Color', colNoTrem); hold on;
+xline(f_t_hz(1), '--', 'Color', [0.3 0.3 0.3], 'LineWidth', 1.3);
+xline(f_t_hz(2), '--', 'Color', [0.3 0.3 0.3], 'LineWidth', 1.3);
 xlim([0 12]);
 grid on;
-xlabel('Frequency (Hz)'); ylabel('|\Theta(f)|');
-title('Spectrum of \theta(t): With vs Without Tremor');
-xline(f_t_hz(1), 'r--'); xline(f_t_hz(2), 'r--'); 
-legend('Without tremor', 'With tremor', 'Location', 'best');
+box off;
+ax = gca;
+ax.FontSize = 13;
+ax.LineWidth = 1.2;
+ax.TickDir = 'out';
+ax.Units = 'normalized';
+ax.Position = [0.12 0.15 0.80 0.75];
+xlabel('Frequency (Hz)', 'FontSize', 14);
+ylabel('\Theta(f)', 'FontSize', 14);
+title('Spectrum of \theta(t): With vs Without Tremor', 'FontSize', 15, 'FontWeight', 'normal');
+legend('With tremor', 'Without tremor', 'Location', 'best');
+if export
+    exportgraphics(gcf, 'wristSpectrum.png', 'Resolution', 300, 'Padding', 'figure');
+end
+
 arm1dof_sim(t_notr, theta_notr, t_trem, theta_trem, export);
 
 % timeseries objects
