@@ -1,4 +1,4 @@
-numEpisodes = 1;
+numEpisodes = 50;
 p.m  = 0.43;      % effective hand mass [kg]
 p.l  = 0.18;      % effective moment arm to hand CoM [m]
 p.g  = 9.8;      % gravity [m/s^2]
@@ -35,6 +35,10 @@ voluntary_freq_hz = 1;
 
 % --- Array to hold Tremor Reduction (R) values for all episodes ---
 R_results = zeros(numEpisodes, 1);
+% --- Array to hold average Phase Lag (deg) values for all episodes ---
+PhaseLag_results = zeros(numEpisodes, 1);
+% --- Array to hold average Phase Lag (ms) values for all episodes ---
+PhaseLagMs_results = zeros(numEpisodes, 1);
 
 for i = 1:numEpisodes
     rng(i)
@@ -61,6 +65,7 @@ for i = 1:numEpisodes
     raw_tremor_dev = abs(theta_ol_vals - theta_ref_vals);
     % Sum-based reduction calculation matching your BC pipeline
     error = 0;
+    
     for step_idx = 1:length(t)
         dena = theta_ol_vals(step_idx) - theta_ref_vals(step_idx);
         numa = theta_cl_vals(step_idx) - theta_ref_vals(step_idx);
@@ -83,8 +88,26 @@ for i = 1:numEpisodes
     % Save result to the array
     R_results(i) = R_pct;
     
+    % --- PHASE LAG EVALUATION LOGIC ---
+    % Phase lag of the closed-loop (Kalman-corrected) trajectory relative
+    % to the voluntary reference, evaluated at the tremor frequency and
+    % the voluntary movement frequency, then averaged.
+    theta_cl_vals = ClosedLoopTrajectory(t);
+    [phaseLag_tremor_deg, lag_tremor_s]    = computePhaseLag(theta_ref_vals, theta_cl_vals, dt, tremor_freq_hz);
+    [phaseLag_voluntary_deg, lag_voluntary_s] = computePhaseLag(theta_ref_vals, theta_cl_vals, dt, voluntary_freq_hz);
+    avgPhaseLag_deg = mean([abs(phaseLag_tremor_deg), abs(phaseLag_voluntary_deg)]);
+    avgPhaseLag_ms = mean([abs(lag_tremor_s), abs(lag_voluntary_s)]) * 1000;
+    
+    % Save result to the array
+    PhaseLag_results(i) = avgPhaseLag_deg;
+    PhaseLagMs_results(i) = avgPhaseLag_ms;
+    
     % Print individual episode evaluation to console
     fprintf('Episode %d/%d - Tremor Reduction (R): %.2f%%\n', i, numEpisodes, R_pct);
+    fprintf('Episode %d/%d - Average Phase Lag: %.2f deg (tremor: %.2f deg, voluntary: %.2f deg)\n', ...
+        i, numEpisodes, avgPhaseLag_deg, phaseLag_tremor_deg, phaseLag_voluntary_deg);
+    fprintf('Episode %d/%d - Average Phase Lag: %.2f ms (tremor: %.2f ms, voluntary: %.2f ms)\n', ...
+        i, numEpisodes, avgPhaseLag_ms, lag_tremor_s*1000, lag_voluntary_s*1000);
     
     % Plotting results
     figure(1); clf;
@@ -110,6 +133,24 @@ margin_of_error = 1.96 * sem;
 ci_lower = mean_R - margin_of_error;
 ci_upper = mean_R + margin_of_error;
 
+% --- CALCULATE AGGREGATE PHASE LAG STATISTICS ---
+mean_PhaseLag = mean(PhaseLag_results);
+std_PhaseLag = std(PhaseLag_results);
+
+sem_PhaseLag = std_PhaseLag / sqrt(numEpisodes);
+margin_of_error_PhaseLag = 1.96 * sem_PhaseLag;
+ci_lower_PhaseLag = mean_PhaseLag - margin_of_error_PhaseLag;
+ci_upper_PhaseLag = mean_PhaseLag + margin_of_error_PhaseLag;
+
+% --- CALCULATE AGGREGATE PHASE LAG (MS) STATISTICS ---
+mean_PhaseLagMs = mean(PhaseLagMs_results);
+std_PhaseLagMs = std(PhaseLagMs_results);
+
+sem_PhaseLagMs = std_PhaseLagMs / sqrt(numEpisodes);
+margin_of_error_PhaseLagMs = 1.96 * sem_PhaseLagMs;
+ci_lower_PhaseLagMs = mean_PhaseLagMs - margin_of_error_PhaseLagMs;
+ci_upper_PhaseLagMs = mean_PhaseLagMs + margin_of_error_PhaseLagMs;
+
 % --- PRINT FINAL RUN STATISTICS ---
 fprintf('\n=========================================\n');
 fprintf('         FINAL RUN STATISTICS            \n');
@@ -118,10 +159,66 @@ fprintf('Number of Trials:         %d\n', numEpisodes);
 fprintf('Mean Tremor Reduction (R): %.2f%%\n', mean_R);
 fprintf('Standard Deviation:       ±%.2f%%\n', std_R);
 fprintf('95%% Confidence Interval:   [%.2f%%, %.2f%%]\n', ci_lower, ci_upper);
+fprintf('-----------------------------------------\n');
+fprintf('Mean Average Phase Lag:    %.2f deg\n', mean_PhaseLag);
+fprintf('Standard Deviation:       ±%.2f deg\n', std_PhaseLag);
+fprintf('95%% Confidence Interval:   [%.2f deg, %.2f deg]\n', ci_lower_PhaseLag, ci_upper_PhaseLag);
+fprintf('-----------------------------------------\n');
+fprintf('Mean Average Phase Lag:    %.2f ms\n', mean_PhaseLagMs);
+fprintf('Standard Deviation:       ±%.2f ms\n', std_PhaseLagMs);
+fprintf('95%% Confidence Interval:   [%.2f ms, %.2f ms]\n', ci_lower_PhaseLagMs, ci_upper_PhaseLagMs);
 fprintf('=========================================\n');
 
 
 % --- LOCAL FUNCTIONS ---
+function [phaseLagDeg, lagTime] = computePhaseLag(refSignal, testSignal, dt, freqHz)
+%COMPUTEPHASELAG Estimate phase lag (deg) of testSignal relative to refSignal
+%   AT A SPECIFIC FREQUENCY using single-frequency phase extraction
+%   (a Goertzel-style projection onto a complex exponential at freqHz),
+%   rather than broadband cross-correlation. This avoids the two
+%   problems of the xcorr approach:
+%     1) xcorr can only resolve lag to the nearest sample (here, 25 ms
+%        steps), so nearby true lags collapse onto the same few values.
+%     2) xcorr finds ONE broadband time-shift and reuses it for every
+%        frequency, so "tremor" and "voluntary" phase numbers were just
+%        that same shift scaled by frequency (always exactly 8x apart)
+%        instead of independently measured.
+%
+%   This version instead measures the phase of refSignal and testSignal
+%   independently AT freqHz, so tremor-band and voluntary-band phase lag
+%   are genuinely different, continuous quantities.
+%
+%   refSignal   - reference signal, e.g. ReferenceTrajectory(t)
+%   testSignal  - signal being compared, e.g. ClosedLoopTrajectory(t)
+%   dt          - sample time [s]
+%   freqHz      - frequency of interest [Hz]
+%
+%   phaseLagDeg - phase of testSignal minus phase of refSignal, at
+%                 freqHz, wrapped to [-180, 180] deg. Positive = lags.
+%   lagTime     - phaseLagDeg converted to an equivalent time shift [s]
+%                 at freqHz (multiply by 1000 for ms)
+
+    refSignal  = refSignal(:)  - mean(refSignal);
+    testSignal = testSignal(:) - mean(testSignal);
+
+    N = length(refSignal);
+    tVec = (0:N-1)' * dt;
+    w = 2*pi*freqHz;
+
+    % Single-frequency DFT: project each signal onto a complex
+    % exponential at freqHz to extract its phase at that frequency.
+    refPhasor  = sum(refSignal  .* exp(-1i*w*tVec));
+    testPhasor = sum(testSignal .* exp(-1i*w*tVec));
+
+    phaseDiffRad = angle(testPhasor) - angle(refPhasor);
+
+    % Wrap into [-pi, pi]
+    phaseDiffRad = mod(phaseDiffRad + pi, 2*pi) - pi;
+
+    phaseLagDeg = rad2deg(phaseDiffRad);
+    lagTime = phaseDiffRad / w;   % [s]
+end
+
 function dState = wrist_dynamics(p, ~, state, tau_control, tau_t_step, tau_v_step)
     th = state(1);
     thdot = state(2);
