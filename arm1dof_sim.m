@@ -92,7 +92,7 @@ end
         'HorizontalAlignment', 'left', 'BackgroundColor', [1 1 1 0.7], ...
         'Margin', 3);
 % GIF export setup
-    gifFilename = 'arm1dof_sim.gif';
+    gifFilename = 'graphs/arm1dof_sim.gif';
 % Animation Loop
 for frame = 1:length(t_env)
         tic;

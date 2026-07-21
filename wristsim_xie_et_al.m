@@ -112,7 +112,7 @@ ax.Position = [0.12 0.15 0.80 0.75];
 % Legend placed AFTER positioning and locked to 'northeast'
 legend('\tau_v (voluntary)', '\tau_t (tremor)', 'Location', 'northeast');
 if export
-    exportgraphics(gcf, 'appliedWristTorques.png', 'Resolution', 300, 'Padding', 'figure');
+    exportgraphics(gcf, 'graphs/appliedWristTorques.png', 'Resolution', 300, 'Padding', 'figure');
 end
 
 % Figure 3
@@ -130,7 +130,7 @@ ax.Position = [0.12 0.15 0.80 0.75];
 % Legend placed AFTER positioning and locked to 'northeast'
 legend('\tau_v (voluntary)', '\tau_t (tremor)', '\tau_n (combined)', 'Location', 'northeast');
 if export
-    exportgraphics(gcf, 'netWristTorque.png', 'Resolution', 300, 'Padding', 'figure');
+    exportgraphics(gcf, 'graphs/netWristTorque.png', 'Resolution', 300, 'Padding', 'figure');
 end
 
 % Frequency content of theta for both cases
