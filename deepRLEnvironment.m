@@ -76,8 +76,8 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             ObservationInfo.Name = 'observations';
             ObservationInfo.Description = 'theta, theta_dot, theta_ref, theta_ref_dot';
 
-            ObservationInfo.LowerLimit = [-pi/2; -14; -pi/2; -14];
-            ObservationInfo.UpperLimit = [pi/2; 14; pi/2; 14];
+            ObservationInfo.LowerLimit = [-pi/2 - pi/4; -14; -pi/2 - pi/4; -14];
+            ObservationInfo.UpperLimit = [pi/2 + pi/4; 14; pi/2 + pi/4; 14];
 
             ActionInfo = rlNumericSpec([1 1], 'LowerLimit', -tauMax, 'UpperLimit', tauMax);
             ActionInfo.Name = 'joint torque';
@@ -88,10 +88,9 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             t = (0:this.dt:this.TrajectoryLength)';
             this.m = p.m; this.l = p.l; this.g = p.g; this.J = p.J;
             this.k0 = p.k0; this.k1 = p.k1; this.k2 = p.k2; this.k3 = p.k3;
+            rng(1);
             this.theta_ref_fixed = generateWristTrajectory(t);
-
             this.tau_t_fixed = generateWristTremor(t,this.TremorMagnitude);
-
         end
 
         function [nextObs, reward, isDone, info] = step(this, action)
@@ -203,9 +202,8 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             end
             
             % Episode termination
-            isOutOfBounds = abs(this.theta) > pi/2 || abs(this.theta_dot) > 14;
+            isOutOfBounds = abs(this.theta) > (pi/2+pi/4) || abs(this.theta_dot) > 14;
             isTimeUp = this.StepCount >= this.MaxSteps;
-            
             isDone = isOutOfBounds || isTimeUp;
             
             if isOutOfBounds
@@ -213,13 +211,16 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             end
         end
         
-        function initialObs = reset(this) 
+        function initialObs = reset(this, epSeed) 
             if ~isempty(this.LineTheta) && isvalid(this.LineTheta)
                 drawnow;
                 pause(this.PlotPauseSeconds);
             end
-
-            this.generateEpisodeSignals();
+            if nargin > 1
+                this.generateEpisodeSignals(epSeed);
+            else
+                this.generateEpisodeSignals();
+            end
             this.theta = 0; 
             this.theta_dot = 0;
             this.CurrentTime = 0;
@@ -260,7 +261,10 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             dState = [thdot; thddot];
         end
         
-        function generateEpisodeSignals(this)
+        function generateEpisodeSignals(this, epSeed)
+            if nargin > 1
+                rng(epSeed);
+            end
             dtRef = this.dt;
             t = (0:dtRef:this.TrajectoryLength)';
             
@@ -272,8 +276,8 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
             p.k1 = this.k1;
             p.k2 = this.k2;
             p.k3 = this.k3;
-            theta_ref = generateWristTrajectory(t);
-            [tau_v,~,~] = positionToTorque(t,theta_ref,p);
+            %theta_ref = generateWristTrajectory(t);
+            %[tau_v,~,~] = positionToTorque(t,theta_ref,p);
             
             tau_t = generateWristTremor(t,this.TremorMagnitude);
             switch this.CurriculumStage
@@ -284,7 +288,7 @@ classdef deepRLEnvironment < rl.env.MATLABEnvironment
                     theta_ref = this.theta_ref_fixed;
                     tau_t = generateWristTremor(t, this.TremorMagnitude * (0.5 + rand()));  % vary magnitude too, or vary seed/phase
                 case 3
-                    theta_ref = generateWristTrajectory(t);
+                    theta_ref = generateWristTrajectory(t, epSeed);
                     tau_t = generateWristTremor(t, this.TremorMagnitude);
             end
             [tau_v,~,~] = positionToTorque(t,theta_ref,p);

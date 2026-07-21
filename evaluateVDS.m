@@ -16,7 +16,9 @@ TrajectoryLength = 10;
 export = true;
 if export
     numEpisodes = 1;
-    
+    if ~exist('graphs', 'dir')
+        mkdir('graphs');
+    end
     fig_opts = {'Units', 'pixels', 'Position', [100, 100, 800, 450]};
 else
     fig_opts = {};
@@ -40,31 +42,29 @@ freq_hz = wout / (2*pi);
 % Find where the response crosses -3dB (the cutoff)
 idx_3dB = find(mag_dB <= -3, 1, 'first');
 
-% Explicit check at your actual tremor and voluntary frequencies
+% Explicit check at actual tremor and voluntary frequencies
 tremor_freq_hz = 8;
 voluntary_freq_hz = 1;
 [mag_t, ~] = bode(est_sys, 2*pi*tremor_freq_hz);
 [mag_v, ~] = bode(est_sys, 2*pi*voluntary_freq_hz);
 
-% --- Array to hold Tremor Reduction (R) values for all episodes ---
-R_results = zeros(numEpisodes, 1);
-% --- Array to hold average Phase Lag (deg) values for all episodes ---
-PhaseLag_results = zeros(numEpisodes, 1);
-% --- Array to hold average Phase Lag (ms) values for all episodes ---
+% --- Arrays to hold evaluation metrics across episodes ---
+R_results          = zeros(numEpisodes, 1);
+PhaseLag_results   = zeros(numEpisodes, 1);
 PhaseLagMs_results = zeros(numEpisodes, 1);
 
 for i = 1:numEpisodes
     rng(i)
     % --- MAIN SCRIPT EXECUTION ---
     
-    % Pass parameters to your generation function
+    % Pass parameters to signal generation function
     [ReferenceTrajectory, VoluntaryTorque, TremorSignal] = generateEpisodeSignals(p, dt, TrajectoryLength);
     
     % Generate trajectories 
     OpenLoopTrajectory = generateTrajectory(VoluntaryTorque, TremorSignal, p, dt, TrajectoryLength);
     ClosedLoopTrajectory = generateTrajectoryVDS(ReferenceTrajectory, VoluntaryTorque, TremorSignal, p, dt, TrajectoryLength);
     
-    % Evaluate the functions over time to plot them
+    % Evaluate the functions over time for metrics
     t = 0:dt:TrajectoryLength-0.09;
     t2 = 0.09:dt:TrajectoryLength;
     theta_ol_vals = OpenLoopTrajectory(t);
@@ -87,7 +87,6 @@ for i = 1:numEpisodes
     end
     sum_residual = abs(sum(residual_cl));
     sum_baseline = abs(sum(raw_tremor_dev));
-    a = sum(abs(residual_cl)/abs(raw_tremor_dev));
     if sum_baseline > 0
         R = 1 - (error/(length(t)));
     else
@@ -95,21 +94,19 @@ for i = 1:numEpisodes
     end
     R_pct = R * 100;
     
-    % Save result to the array
     R_results(i) = R_pct;
     
     % --- PHASE LAG EVALUATION LOGIC ---
     theta_cl_vals = ClosedLoopTrajectory(t);
-    [phaseLag_tremor_deg, lag_tremor_s]    = computePhaseLag(theta_ref_vals, theta_cl_vals, dt, tremor_freq_hz);
+    [phaseLag_tremor_deg, lag_tremor_s]       = computePhaseLag(theta_ref_vals, theta_cl_vals, dt, tremor_freq_hz);
     [phaseLag_voluntary_deg, lag_voluntary_s] = computePhaseLag(theta_ref_vals, theta_cl_vals, dt, voluntary_freq_hz);
     avgPhaseLag_deg = mean([abs(phaseLag_tremor_deg), abs(phaseLag_voluntary_deg)]);
-    avgPhaseLag_ms = mean([abs(lag_tremor_s), abs(lag_voluntary_s)]) * 1000;
+    avgPhaseLag_ms  = mean([abs(lag_tremor_s), abs(lag_voluntary_s)]) * 1000;
     
-    % Save result to the array
-    PhaseLag_results(i) = avgPhaseLag_deg;
+    PhaseLag_results(i)   = avgPhaseLag_deg;
     PhaseLagMs_results(i) = avgPhaseLag_ms;
     
-    % Print individual episode evaluation to console
+    % Print individual episode evaluation
     fprintf('Episode %d/%d - Tremor Reduction (R): %.2f%%\n', i, numEpisodes, R_pct);
     fprintf('Episode %d/%d - Average Phase Lag: %.2f deg (tremor: %.2f deg, voluntary: %.2f deg)\n', ...
         i, numEpisodes, avgPhaseLag_deg, phaseLag_tremor_deg, phaseLag_voluntary_deg);
@@ -127,7 +124,7 @@ for i = 1:numEpisodes
     plot(t_graph, ClosedLoopTrajectory(t_graph), 'r-', 'LineWidth', 2);
     xlabel('Time (s)');
     ylabel('Position (rad)');
-    title(sprintf('Wrist Trajectory Simulation'));
+    title('Wrist Trajectory Simulation');
     grid on;
     
     ax = gca;
@@ -147,7 +144,7 @@ for i = 1:numEpisodes
     plot(t_graph, OpenLoopTrajectory(t_graph), 'Color', [1 0.5 0], 'LineStyle', '-', 'LineWidth', 2);
     xlabel('Time (s)');
     ylabel('Position (rad)');
-    title(sprintf('Voluntary Reference vs. Open Loop (With Tremor)'));
+    title('Voluntary Reference vs. Open Loop (With Tremor)');
     grid on;
     
     ax = gca;
@@ -167,7 +164,7 @@ for i = 1:numEpisodes
     plot(t_graph, ClosedLoopTrajectory(t_graph), 'r-', 'LineWidth', 2);
     xlabel('Time (s)');
     ylabel('Position (rad)');
-    title(sprintf('Voluntary Reference vs. Closed Loop (VDS Feedback)'));
+    title('Voluntary Reference vs. Closed Loop (VDS Feedback)');
     grid on;
     
     ax = gca;
@@ -179,7 +176,44 @@ for i = 1:numEpisodes
         exportgraphics(gcf, 'graphs/wristReferenceVsVDS.png', 'Resolution', 300, 'Padding', 'figure');
     end
 
-    drawnow; % Forces the plot windows to update live
+    % =========================================================================
+    % FIGURE 4: Power Spectral Density (PSD) Analysis (With vs Without VDS)
+    % =========================================================================
+    Fs = 1/dt; % Sampling frequency (40 Hz)
+    sig_ref = ReferenceTrajectory(t_graph);
+    sig_ol  = OpenLoopTrajectory(t_graph);
+    sig_cl  = ClosedLoopTrajectory(t_graph);
+    
+    % Compute Welch's Power Spectral Density estimate
+    [pxx_ol, f_psd]  = pwelch(sig_ol - mean(sig_ol), [], [], [], Fs);
+    [pxx_cl, ~]      = pwelch(sig_cl - mean(sig_cl), [], [], [], Fs);
+    [pxx_ref, ~]     = pwelch(sig_ref - mean(sig_ref), [], [], [], Fs);
+    
+    figure('Name', 'PSD Analysis: With vs Without VDS Feedback', 'Color', 'w', fig_opts{:}); clf;
+    plot(f_psd, 10*log10(pxx_ol), 'Color', [1 0.5 0], 'LineWidth', 2); hold on;
+    plot(f_psd, 10*log10(pxx_cl), 'r-', 'LineWidth', 2);
+    plot(f_psd, 10*log10(pxx_ref), 'b--', 'LineWidth', 1.5);
+    
+    % Highlight tremor frequency region (4-8 Hz)
+    xline(4, 'k:', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+    xline(8, 'k:', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+    
+    xlabel('Frequency (Hz)');
+    ylabel('Power Spectral Density (dB/Hz)');
+    title('Power Spectral Density (PSD): Without VDS vs With VDS Feedback');
+    xlim([0 Fs/2]);
+    grid on;
+    
+    ax = gca;
+    ax.Units = 'normalized';
+    ax.Position = [0.12 0.15 0.80 0.75];
+    legend('Without VDS (Open Loop)', 'With VDS (Closed Loop)', 'Voluntary Reference', 'Location', 'northeast');
+    
+    if export
+        exportgraphics(gcf, 'graphs/wristPSD_VDS.png', 'Resolution', 300, 'Padding', 'figure');
+    end
+
+    drawnow; % Forces plot windows to update live
 end
 
 % --- CALCULATE AGGREGATE STATISTICS ---
@@ -261,12 +295,9 @@ function [ReferenceTrajectory, VoluntaryTorque, TremorSignal] = generateEpisodeS
     tau_t = generateWristTremor(t, p.TremorMagnitude*2);
     [tau_v,~,~] = positionToTorque(t,theta_ref,p);
     
-    ReferenceTrajectory = @(x) ...
-        interp1(t,theta_ref,x,'pchip','extrap');
-    VoluntaryTorque = @(x) ...
-        interp1(t,tau_v,x,'pchip','extrap');
-    TremorSignal = @(x) ...
-        interp1(t,tau_t,x,'pchip','extrap');
+    ReferenceTrajectory = @(x) interp1(t,theta_ref,x,'pchip','extrap');
+    VoluntaryTorque     = @(x) interp1(t,tau_v,x,'pchip','extrap');
+    TremorSignal        = @(x) interp1(t,tau_t,x,'pchip','extrap');
 end
 
 function OpenLoopTrajectory = generateTrajectory(VoluntaryTorque, TremorSignal, p, dt, TrajectoryLength)

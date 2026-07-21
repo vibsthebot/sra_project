@@ -1,19 +1,20 @@
 %% runImitationPolicy.m
 %
 % Runs the behavioral-cloning pretrained network directly against the
-% REAL deepRLEnvironment and calculates the Tremor Percentage Reduction (R)
-% and Phase Lag statistics.
-
+% REAL deepRLEnvironment, calculates the Tremor Percentage Reduction (R),
+% and computes/plots Power Spectral Density (PSD) analysis.
 clear; clc;
 
 %% ---- Config ----
 pretrainedFile = 'pretrainedActorBC.mat';
-numEpisodes    = 50;     
+numEpisodes    = 1;     
 pauseBetweenEpisodes = 1.0;   
+export = true; % Toggle exporting PSD graph
 
-% Evaluation Frequencies for Phase Lag
-tremor_freq_hz    = 8;
-voluntary_freq_hz = 1;
+if export && ~exist('graphs', 'dir')
+    numEpisodes = 1;
+    mkdir('graphs');
+end
 
 %% ---- Physical parameters ----
 p.m = 0.43; p.l = 0.18; p.g = 9.8; p.J = 0.01;
@@ -34,7 +35,6 @@ env = deepRLEnvironment(p);
 env.ForceZeroControl = false;   
 env.PlotPauseSeconds = pauseBetweenEpisodes;
 actInfo = getActionInfo(env);
-
 if abs(tauMax_bc - actInfo.UpperLimit) > 1e-6
     warning(['tauMax mismatch: BC pretraining used %.4f, environment uses %.4f. ' ...
         'Network torque output will be scaled incorrectly.'], ...
@@ -42,35 +42,35 @@ if abs(tauMax_bc - actInfo.UpperLimit) > 1e-6
 end
 
 %% ---- Run episodes ----
-episodeRewards      = zeros(1, numEpisodes);
-episodeReductions   = zeros(1, numEpisodes); % Array to store R per episode
-PhaseLag_results    = zeros(1, numEpisodes); % Phase lag in degrees
-PhaseLagMs_results  = zeros(1, numEpisodes); % Phase lag in milliseconds
+episodeRewards = zeros(1, numEpisodes);
+episodeReductions = zeros(1, numEpisodes); % Array to store R per episode
 
 for ep = 1:numEpisodes
     rng(ep);
-    obs = reset(env);   
+    obs = reset(env, ep);   
     isDone = false;
     totalReward = 0;
     stepCount = 0;
     
     % --- Initialize metric accumulators ---
-    sum_abs_error  = 0;   % Accumulates sum(|o - v|)
+    sum_abs_error = 0;   % Accumulates sum(|o - v|)
     sum_abs_tremor = 0;  % Accumulates sum(|t|)
-    sum_tot_error  = 0;
-    sum_a          = 0;
-    sum_t          = 0;
+    sum_tot_error = 0;
+    sum_a = 0;
+    sum_t = 0;
     
-    % Signals for phase lag calculation
-    ref_signal_ep  = zeros(env.MaxSteps, 1);
-    out_signal_ep  = zeros(env.MaxSteps, 1);
+    % --- Initialize trajectory logs for PSD computation ---
+    log_time          = [];
+    log_theta_actual  = [];
+    log_theta_ref     = [];
+    log_theta_openloop= [];
     
     while ~isDone
         % Normalize observation and query network
         obsNorm = (obs - obsLow) ./ (obsHigh - obsLow);
         obsDL = dlarray(obsNorm, 'CB');
         
-        % Query single-output forward syntax for dlnetwork
+        % Query network action
         action = double(extractdata(forward(net, obsDL))) * tauMax_bc;
         
         [obs, reward, isDone, ~] = step(env, action);
@@ -78,13 +78,15 @@ for ep = 1:numEpisodes
         stepCount = stepCount + 1;
         currentTime = stepCount * env.dt;
         
-        % --- Extract Trajectory Values from the observation vector ---
-        % obs = [theta; theta_dot; theta_ref; theta_ref_dot]
+        % --- Extract Trajectory Values from observation vector ---
         o = obs(1);       % Actual angle (theta)
         v = obs(3);       % Target voluntary angle (theta_ref)
         
-        ref_signal_ep(stepCount) = v;
-        out_signal_ep(stepCount) = o;
+        % Record trajectories for spectral analysis
+        log_time(end+1)           = currentTime;
+        log_theta_actual(end+1)   = o;
+        log_theta_ref(end+1)      = v;
+        log_theta_openloop(end+1) = env.OpenLoopTrajectory(currentTime);
         
         t = env.TremorSignal(currentTime);
         
@@ -96,96 +98,79 @@ for ep = 1:numEpisodes
         sum_abs_tremor = sum_abs_tremor + abs(t);
     end
     
-    % Trim stored signal vectors to actual step count reached
-    ref_signal_ep = ref_signal_ep(1:stepCount);
-    out_signal_ep = out_signal_ep(1:stepCount);
-    
     % --- Calculate Tremor Percentage Reduction (R) ---
     if sum_abs_tremor > 0
         R = 1 - (sum_a/sum_t);
     else
-        R = 0; % Edge case safety: avoid dividing by zero if tremor is inactive
+        R = 0; 
     end
     
-    % --- Calculate Phase Lag ---
-    [phaseLag_tremor_deg, lag_tremor_s]    = computePhaseLag(ref_signal_ep, out_signal_ep, env.dt, tremor_freq_hz);
-    [phaseLag_voluntary_deg, lag_voluntary_s] = computePhaseLag(ref_signal_ep, out_signal_ep, env.dt, voluntary_freq_hz);
-    
-    avgPhaseLag_deg = mean([abs(phaseLag_tremor_deg), abs(phaseLag_voluntary_deg)]);
-    avgPhaseLag_ms  = mean([abs(lag_tremor_s), abs(lag_voluntary_s)]) * 1000;
-    
-    % Store evaluation metrics
     episodeRewards(ep)    = totalReward;
     episodeReductions(ep) = R * 100;
-    PhaseLag_results(ep)  = avgPhaseLag_deg;
-    PhaseLagMs_results(ep)= avgPhaseLag_ms;
     
-    fprintf('Episode %2d/%2d | Reward: %7.2f | Steps: %d | Tremor Reduction (R): %6.2f%% | Phase Lag: %5.2f ms (%5.2f deg)\n', ...
-        ep, numEpisodes, totalReward, stepCount, episodeReductions(ep), avgPhaseLag_ms, avgPhaseLag_deg);
+    fprintf('Episode %2d/%2d | Reward: %7.2f | Steps: %d | Tremor Reduction (R): %6.2f%%\n', ...
+        ep, numEpisodes, totalReward, stepCount, episodeReductions(ep));
+        
+    % =========================================================================
+    % POWER SPECTRAL DENSITY (PSD) ANALYSIS
+    % =========================================================================
+    Fs = 1 / env.dt; % Sampling frequency (40 Hz)
+    
+    % Compute Welch's Power Spectral Density estimates (mean-detrended)
+    [pxx_ol, f_psd]  = pwelch(log_theta_openloop - mean(log_theta_openloop), [], [], [], Fs);
+    [pxx_bc, ~]      = pwelch(log_theta_actual - mean(log_theta_actual), [], [], [], Fs);
+    [pxx_ref, ~]     = pwelch(log_theta_ref - mean(log_theta_ref), [], [], [], Fs);
+    
+    fig_opts = {'Units', 'pixels', 'Position', [100, 100, 800, 450]};
+    figure('Name', sprintf('PSD Analysis (Episode %d)', ep), 'Color', 'w', fig_opts{:}); clf;
+    
+    plot(f_psd, 10*log10(pxx_ol), 'Color', [1 0.5 0], 'LineWidth', 2); hold on;
+    plot(f_psd, 10*log10(pxx_bc), 'r-', 'LineWidth', 2);
+    plot(f_psd, 10*log10(pxx_ref), 'b--', 'LineWidth', 1.5);
+    
+    % Highlight typical tremor frequency band (4 - 8 Hz)
+    xline(4, 'k:', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+    xline(8, 'k:', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+    
+    xlabel('Frequency (Hz)');
+    ylabel('Power Spectral Density (dB/Hz)');
+    title('Power Spectral Density (PSD): Without DRL vs With DRL Feedback');
+    xlim([0 Fs/2]);
+    grid on;
+    
+    ax = gca;
+    ax.Units = 'normalized';
+    ax.Position = [0.12 0.15 0.80 0.75];
+    legend('Without DRL (Open Loop)', 'With DRL (Closed Loop)', 'Voluntary Reference', 'Location', 'northeast');
+    if export
+        exportgraphics(gcf, sprintf('graphs/wristPSD_DRL.png'), 'Resolution', 300, 'Padding', 'figure');
+    end
+    drawnow;
 end
 
-%% ---- CALCULATE STATS AND 95% CONFIDENCE INTERVAL ----
-% Tremor Reduction Stats
+% --- CALCULATE STATS AND 95% CONFIDENCE INTERVAL ---
 mean_R = mean(episodeReductions);
-std_R  = std(episodeReductions);
-sem_R  = std_R / sqrt(numEpisodes);
+std_R = std(episodeReductions);
+sem_R = std_R / sqrt(numEpisodes);
 margin_of_error_R = 1.96 * sem_R;
 ci_lower_R = mean_R - margin_of_error_R;
 ci_upper_R = mean_R + margin_of_error_R;
 
-% Reward Stats
 mean_rew = mean(episodeRewards);
-std_rew  = std(episodeRewards);
-sem_rew  = std_rew / sqrt(numEpisodes);
+std_rew = std(episodeRewards);
+sem_rew = std_rew / sqrt(numEpisodes);
 margin_of_error_rew = 1.96 * sem_rew;
 ci_lower_rew = mean_rew - margin_of_error_rew;
 ci_upper_rew = mean_rew + margin_of_error_rew;
 
-% Phase Lag Stats (deg)
-mean_PhaseLag = mean(PhaseLag_results);
-std_PhaseLag  = std(PhaseLag_results);
-sem_PhaseLag  = std_PhaseLag / sqrt(numEpisodes);
-margin_of_error_PhaseLag = 1.96 * sem_PhaseLag;
-ci_lower_PhaseLag = mean_PhaseLag - margin_of_error_PhaseLag;
-ci_upper_PhaseLag = mean_PhaseLag + margin_of_error_PhaseLag;
-
-% Phase Lag Stats (ms)
-mean_PhaseLagMs = mean(PhaseLagMs_results);
-std_PhaseLagMs  = std(PhaseLagMs_results);
-sem_PhaseLagMs  = std_PhaseLagMs / sqrt(numEpisodes);
-margin_of_error_PhaseLagMs = 1.96 * sem_PhaseLagMs;
-ci_lower_PhaseLagMs = mean_PhaseLagMs - margin_of_error_PhaseLagMs;
-ci_upper_PhaseLagMs = mean_PhaseLagMs + margin_of_error_PhaseLagMs;
-
 fprintf('\n======================= FINAL RESULTS =======================\n');
-fprintf('Number of Episodes        : %d\n', numEpisodes);
-fprintf('Mean Reward               : %.4f (std: %.4f)\n', mean_rew, std_rew);
-fprintf('Reward 95%% CI             : [%.4f, %.4f]\n', ci_lower_rew, ci_upper_rew);
+fprintf('Mean Reward over %d episodes: %.4f (std: %.4f)\n', ...
+    numEpisodes, mean_rew, std_rew);
+fprintf('Reward 95%% CI              : [%.4f, %.4f]\n', ...
+    ci_lower_rew, ci_upper_rew);
 fprintf('-------------------------------------------------------------\n');
-fprintf('Mean Tremor Reduction (R) : %.2f%% (std: %.2f%%)\n', mean_R, std_R);
-fprintf('Tremor Reduction 95%% CI   : [%.2f%%, %.2f%%]\n', ci_lower_R, ci_upper_R);
-fprintf('-------------------------------------------------------------\n');
-fprintf('Mean Average Phase Lag    : %.2f deg (std: %.2f deg)\n', mean_PhaseLag, std_PhaseLag);
-fprintf('Phase Lag 95%% CI (deg)    : [%.2f deg, %.2f deg]\n', ci_lower_PhaseLag, ci_upper_PhaseLag);
-fprintf('-------------------------------------------------------------\n');
-fprintf('Mean Average Phase Lag    : %.2f ms (std: %.2f ms)\n', mean_PhaseLagMs, std_PhaseLagMs);
-fprintf('Phase Lag 95%% CI (ms)     : [%.2f ms, %.2f ms]\n', ci_lower_PhaseLagMs, ci_upper_PhaseLagMs);
+fprintf('Mean Tremor Reduction (R)  : %.2f%% (std: %.2f%%)\n', ...
+    mean_R, std_R);
+fprintf('Tremor Reduction 95%% CI    : [%.2f%%, %.2f%%]\n', ...
+    ci_lower_R, ci_upper_R);
 fprintf('=============================================================\n');
-
-%% ---- Local Functions ----
-function [phaseLagDeg, lagTime] = computePhaseLag(refSignal, testSignal, dt, freqHz)
-    refSignal  = refSignal(:)  - mean(refSignal);
-    testSignal = testSignal(:) - mean(testSignal);
-    N = length(refSignal);
-    tVec = (0:N-1)' * dt;
-    w = 2*pi*freqHz;
-    
-    refPhasor  = sum(refSignal  .* exp(-1i*w*tVec));
-    testPhasor = sum(testSignal .* exp(-1i*w*tVec));
-    
-    phaseDiffRad = angle(testPhasor) - angle(refPhasor);
-    phaseDiffRad = mod(phaseDiffRad + pi, 2*pi) - pi;
-    
-    phaseLagDeg = rad2deg(phaseDiffRad);
-    lagTime     = phaseDiffRad / w;   % [s]
-end

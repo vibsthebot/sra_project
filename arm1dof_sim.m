@@ -4,9 +4,9 @@ function arm1dof_sim(t1, q1, t2, q2, export)
 %
 %   arm1dof_sim(t1, q1, t2, q2, export) - if export is true, saves the
 %   animation as 'arm1dof_sim.gif' in the current directory.
-if nargin < 5 || isempty(export)
-        export = false;
-end
+    if nargin < 5 || isempty(export)
+            export = false;
+    end
     L = 0.18;
 % Ensure row vectors
     t1 = t1(:)'; q1 = q1(:)';
