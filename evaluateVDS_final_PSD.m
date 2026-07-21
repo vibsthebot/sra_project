@@ -96,8 +96,8 @@ end
     % --- Compute this episode's PSD and stash it for averaging later ---
     error_ol_i = theta_ol_vals - theta_ref_vals;
     error_cl_i = theta_cl_vals - theta_ref_vals;
-    [Pxx_ol_i, f_i] = pwelch(error_ol_i, [], [], [], 1/dt);
-    [Pxx_cl_i, ~]   = pwelch(error_cl_i, [], [], [], 1/dt);
+    [Pxx_ol_i, f_i] = simplePSD(error_ol_i, 1/dt);
+    [Pxx_cl_i, ~]   = simplePSD(error_cl_i, 1/dt);
 
     Pxx_ol_all = [Pxx_ol_all, Pxx_ol_i]; %#ok<AGROW>
     Pxx_cl_all = [Pxx_cl_all, Pxx_cl_i]; %#ok<AGROW>
@@ -178,6 +178,19 @@ end
 
 
 % --- LOCAL FUNCTIONS ---
+function [Pxx, f] = simplePSD(x, Fs)
+    % Simple one-sided periodogram PSD estimate using base MATLAB's fft,
+    % no Signal Processing Toolbox required (drop-in style replacement
+    % for pwelch, single window / no averaging across the record).
+    x = x(:) - mean(x);
+    N = length(x);
+    Y = fft(x);
+    Pxx = (abs(Y).^2) / (Fs * N);
+    Pxx = Pxx(1:floor(N/2)+1);
+    Pxx(2:end-1) = 2 * Pxx(2:end-1);   % fold energy from negative frequencies
+    f = (0:floor(N/2))' * (Fs / N);
+end
+
 function dState = wrist_dynamics(p, ~, state, tau_control, tau_t_step, tau_v_step)
     th = state(1);
     thdot = state(2);
