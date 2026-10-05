@@ -1,50 +1,6 @@
-%% pretrainImitation.m
-%
-% Behavioral-cloning pretraining for the wrist-tremor TD3 actor.
-%
-% IDEA
-% ----
-% We can't directly train the RL actor to output tau_control = -tau_t(t),
-% because tau_t(t) isn't part of the agent's observation (that's the
-% "unobservable disturbance" issue discussed earlier -- rewarding the RL
-% agent for matching -tau_t(t) directly makes it try to guess a signal it
-% can't see). But we CAN use -tau_t(t) as an "expert" demonstration signal
-% to build a supervised (observation -> action) dataset OFFLINE, where we
-% have privileged access to tau_t(t) at data-generation time. We then train
-% a small network to imitate this expert mapping using only the actor's
-% real observation vector [theta, theta_dot, theta_ref, theta_ref_dot].
-%
-% The resulting network won't be perfect (same partial-observability limit
-% applies -- a single instantaneous observation can't always disambiguate
-% tremor phase), but it gives the actor a MUCH better starting point than
-% random weights: roughly "apply torque proportional to your current
-% tracking error and rate," which approximates competent damping behavior
-% before RL fine-tuning ever begins. This should reduce the amount of
-% early-training random exploration needed to reach non-destructive
-% behavior (fewer of the isOutOfBounds crashes seen during cold-start RL).
-%
-% WORKFLOW
-% --------
-% 1. Generate N episodes of expert (observation, action) pairs by running
-%    the environment's plant dynamics with tau_control = -tau_t(t) applied
-%    at each step (using the SAME RK4 integration as the real environment,
-%    so the resulting theta/theta_dot trajectory is self-consistent).
-% 2. Vary tremor magnitude/trajectory across episodes for generalization
-%    (matches "Stage 2/3" of the curriculum discussed earlier -- feel free
-%    to restrict this to fixed-trajectory-only if you're doing Stage 1).
-% 3. Train a feedforward network via supervised regression (MSE loss) to
-%    map observation -> action.
-% 4. Extract the trained weights and load them into the TD3 agent's actor
-%    network before RL training begins.
-%
-% This script is standalone -- it does NOT require an rlTD3Agent object to
-% exist yet. Run this first, save the resulting network, then load it into
-% your agent's actor in TD3AgentdeepRL.m (see loadPretrainedActor.m,
-% written separately, for that step).
-
 clear; clc;
 
-%% ---- Config ----
+%% Config
 numEpisodes      = 300;      % number of expert episodes to generate
 dt                = 1/40;
 trajLength        = 10;       % seconds
@@ -55,7 +11,7 @@ tremorMagRange    = [0.3 1.0];% vary tremor magnitude across episodes for genera
 p.m  = 0.43; p.l = 0.18; p.g = 9.8; p.J = 0.01;
 p.k0 = -0.4; p.k1 = -0.2; p.k2 = 0.5; p.k3 = -1.3;
 
-%% ---- Generate expert demonstrations ----
+%% Generate expert demonstrations
 fprintf('Generating %d expert episodes...\n', numEpisodes);
 
 allObs    = [];   % will be [4 x N] : theta, theta_dot, theta_ref, theta_ref_dot
@@ -125,14 +81,14 @@ end
 
 fprintf('Total demonstration samples: %d\n', size(allObs,2));
 
-%% ---- Normalize observations (match TD3's rescale-zero-one bounds) ----
+%% Normalize observations (match TD3's rescale-zero-one bounds)
 % Must match ObservationInfo.LowerLimit/UpperLimit in TD3AgentdeepRL.m
 obsLow  = [-pi/2; -14; -pi/2; -14];
 obsHigh = [ pi/2;  14;  pi/2;  14];
 
 obsNorm = (allObs - obsLow) ./ (obsHigh - obsLow);   % now in [0,1], matches agent's rescale-zero-one normalization
 
-%% ---- Build a small feedforward network for behavioral cloning ----
+%% Build a small feedforward network for behavioral cloning \
 % Architecture kept simple and roughly matches a plausible TD3 actor body
 % (adjust NumHiddenUnit here to match agtInitOpts.NumHiddenUnit if you
 % want closer weight-compatibility, though exact layer-for-layer transfer
@@ -150,7 +106,7 @@ layers = [
 
 net = dlnetwork(layerGraph(layers));
 
-%% ---- Supervised training loop (behavioral cloning, MSE loss) ----
+%% Supervised training loop (behavioral cloning, MSE loss) 
 XTrain = dlarray(obsNorm, 'CB');                 % [4 x N], channel-batch format
 YTrain = dlarray(allAction / tauMax, 'CB');       % scale target to [-1,1] to match tanh output
 
@@ -185,11 +141,11 @@ for epoch = 1:numEpochsBC
     fprintf('Epoch %d/%d  avg MSE loss: %.6f\n', epoch, numEpochsBC, epochLoss/numBatches);
 end
 
-%% ---- Save the pretrained network and normalization bounds ----
+%% Save the pretrained network and normalization bounds 
 save('pretrainedActorBC.mat', 'net', 'obsLow', 'obsHigh', 'tauMax');
 fprintf('Saved pretrained network to pretrainedActorBC.mat\n');
 
-%% ---- Evaluate + plot: BC network output vs expert torque, one 10s episode ----
+%% Evaluate + plot: BC network output vs expert torque, one 10s episode 
 % Roll out a fresh test episode (new random tremor magnitude, not
 % necessarily seen during training) using the plant dynamics, but this
 % time query the TRAINED NETWORK for tau_control at each step (rather than
@@ -267,7 +223,7 @@ grid on;
 
 fprintf('Torque comparison plot generated for test episode (tremor magnitude = %.3f).\n', testTremorMag);
 
-%% ---- Run 10 evaluation episodes: reference vs actual vs open-loop, + torques ----
+%% Run 10 evaluation episodes: reference vs actual vs open-loop, + torques 
 % For each episode: roll out (a) open-loop (tau_control=0, tremor+voluntary
 % only) and (b) network-driven (tau_control = BC network output) versions
 % of the SAME episode (same tremor/trajectory draw), so the two can be
@@ -364,7 +320,7 @@ end
 
 fprintf('Completed %d evaluation episodes with plots.\n', numEvalEpisodes);
 
-%% ---- Local helper functions ----
+%% Local helper functions 
 function dState = wristDynamicsLocal(t, state, tau_control, VoluntaryTorque, TremorSignal, p)
     th = state(1);
     thdot = state(2);

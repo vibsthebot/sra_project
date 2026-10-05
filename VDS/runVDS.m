@@ -1,4 +1,4 @@
-numEpisodes = 1;
+numEpisodes = 50;
 p.m  = 0.43;      % effective hand mass [kg]
 p.l  = 0.18;      % effective moment arm to hand CoM [m]
 p.g  = 9.8;       % gravity [m/s^2]
@@ -12,8 +12,8 @@ dt = 1/40;        % RL step size (agent decision rate)
 TauMax = p.TremorMagnitude;
 TrajectoryLength = 10;
 
-% --- GRAPH EXPORT SETTINGS ---
-export = true;
+% GRAPH EXPORT SETTINGS
+export = false;
 if export
     numEpisodes = 1;
     if ~exist('graphs', 'dir')
@@ -48,14 +48,22 @@ voluntary_freq_hz = 1;
 [mag_t, ~] = bode(est_sys, 2*pi*tremor_freq_hz);
 [mag_v, ~] = bode(est_sys, 2*pi*voluntary_freq_hz);
 
-% --- Arrays to hold evaluation metrics across episodes ---
+% Arrays to hold evaluation metrics across episodes
 R_results          = zeros(numEpisodes, 1);
 PhaseLag_results   = zeros(numEpisodes, 1);
 PhaseLagMs_results = zeros(numEpisodes, 1);
 
+% Arrays to hold PSD quantification metrics across episodes
+PeakAtten_results   = zeros(numEpisodes, 1);   % dB reduction at tremor peak
+BandPower_results   = zeros(numEpisodes, 1);   % % reduction in 4-8 Hz band power
+
 for i = 1:numEpisodes
-    rng(i)
-    % --- MAIN SCRIPT EXECUTION ---
+    epSeed = i;
+    if export
+        epSeed = 9;
+    end
+    rng(9);
+    % MAIN SCRIPT EXECUTION
     
     % Pass parameters to signal generation function
     [ReferenceTrajectory, VoluntaryTorque, TremorSignal] = generateEpisodeSignals(p, dt, TrajectoryLength);
@@ -71,7 +79,7 @@ for i = 1:numEpisodes
     theta_cl_vals = ClosedLoopTrajectory(t2);
     theta_ref_vals = ReferenceTrajectory(t);
     
-    % --- TREMOR REDUCTION EVALUATION LOGIC ---
+    % TREMOR REDUCTION EVALUATION LOGIC
     residual_cl = abs(theta_ol_vals - theta_cl_vals);
     raw_tremor_dev = abs(theta_ol_vals - theta_ref_vals);
     error = 0;
@@ -96,7 +104,7 @@ for i = 1:numEpisodes
     
     R_results(i) = R_pct;
     
-    % --- PHASE LAG EVALUATION LOGIC ---
+    % PHASE LAG EVALUATION LOGIC
     theta_cl_vals = ClosedLoopTrajectory(t);
     [phaseLag_tremor_deg, lag_tremor_s]       = computePhaseLag(theta_ref_vals, theta_cl_vals, dt, tremor_freq_hz);
     [phaseLag_voluntary_deg, lag_voluntary_s] = computePhaseLag(theta_ref_vals, theta_cl_vals, dt, voluntary_freq_hz);
@@ -114,71 +122,75 @@ for i = 1:numEpisodes
         i, numEpisodes, avgPhaseLag_ms, lag_tremor_s*1000, lag_voluntary_s*1000);
     
     t_graph = 0:dt:TrajectoryLength;
+    
+    % Global font configuration for graphs
+    titleFontSize = 16;
+    labelFontSize = 14;
+    axisFontSize  = 12;
 
-    % =========================================================================
     % FIGURE 1: Full Comparison Plot (Reference, Open Loop, Closed Loop)
-    % =========================================================================
     figure('Name', 'Wrist Trajectory Simulation', 'Color', 'w', fig_opts{:}); clf;
     plot(t_graph, ReferenceTrajectory(t_graph), 'b-', 'LineWidth', 2); hold on;
     plot(t_graph, OpenLoopTrajectory(t_graph), 'Color', [1 0.5 0], 'LineStyle', '-', 'LineWidth', 2);
     plot(t_graph, ClosedLoopTrajectory(t_graph), 'r-', 'LineWidth', 2);
-    xlabel('Time (s)');
-    ylabel('Position (rad)');
-    title('Wrist Trajectory Simulation');
+    
+    xlabel('Time (s)', 'FontSize', labelFontSize);
+    ylabel('Position (rad)', 'FontSize', labelFontSize);
+    title('Wrist Trajectory Simulation', 'FontSize', titleFontSize, 'FontWeight', 'bold');
     grid on;
     
     ax = gca;
+    ax.FontSize = axisFontSize;
     ax.Units = 'normalized';
-    ax.Position = [0.12 0.15 0.80 0.75];
-    legend('Voluntary Reference', 'Open Loop (With Tremor)', 'Closed Loop (Kalman Feedback)', 'Location', 'northeast');
+    ax.Position = [0.14 0.16 0.78 0.73];
+    legend('Voluntary Reference', 'Open Loop (With Tremor)', 'Closed Loop (Kalman Feedback)', ...
+           'Location', 'northeast', 'FontSize', 11);
     
     if export
         exportgraphics(gcf, 'graphs/wristTrajectoryCombined.png', 'Resolution', 300, 'Padding', 'figure');
     end
 
-    % =========================================================================
     % FIGURE 2: Voluntary Reference vs. Open Loop (With Tremor)
-    % =========================================================================
     figure('Name', 'Reference vs Open Loop', 'Color', 'w', fig_opts{:}); clf;
     plot(t_graph, ReferenceTrajectory(t_graph), 'b-', 'LineWidth', 2); hold on;
     plot(t_graph, OpenLoopTrajectory(t_graph), 'Color', [1 0.5 0], 'LineStyle', '-', 'LineWidth', 2);
-    xlabel('Time (s)');
-    ylabel('Position (rad)');
-    title('Voluntary Reference vs. Open Loop (With Tremor)');
+    
+    xlabel('Time (s)', 'FontSize', labelFontSize);
+    ylabel('Position (rad)', 'FontSize', labelFontSize);
+    title('Voluntary Reference vs. Open Loop (With Tremor)', 'FontSize', titleFontSize, 'FontWeight', 'bold');
     grid on;
     
     ax = gca;
+    ax.FontSize = axisFontSize;
     ax.Units = 'normalized';
-    ax.Position = [0.12 0.15 0.80 0.75];
-    legend('Voluntary Reference', 'Open Loop (With Tremor)', 'Location', 'northeast');
+    ax.Position = [0.14 0.16 0.78 0.73];
+    legend('Voluntary Reference', 'Open Loop (With Tremor)', 'Location', 'northeast', 'FontSize', 11);
     
     if export
         exportgraphics(gcf, 'graphs/wristReferenceVsOpenLoop.png', 'Resolution', 300, 'Padding', 'figure');
     end
 
-    % =========================================================================
     % FIGURE 3: Voluntary Reference vs. Closed Loop (VDS / Kalman Feedback)
-    % =========================================================================
     figure('Name', 'Reference vs Closed Loop VDS', 'Color', 'w', fig_opts{:}); clf;
     plot(t_graph, ReferenceTrajectory(t_graph), 'b-', 'LineWidth', 2); hold on;
     plot(t_graph, ClosedLoopTrajectory(t_graph), 'r-', 'LineWidth', 2);
-    xlabel('Time (s)');
-    ylabel('Position (rad)');
-    title('Voluntary Reference vs. Closed Loop (VDS Feedback)');
+    
+    xlabel('Time (s)', 'FontSize', labelFontSize);
+    ylabel('Position (rad)', 'FontSize', labelFontSize);
+    title('Voluntary Reference vs. Closed Loop (VDS Feedback)', 'FontSize', titleFontSize, 'FontWeight', 'bold');
     grid on;
     
     ax = gca;
+    ax.FontSize = axisFontSize;
     ax.Units = 'normalized';
-    ax.Position = [0.12 0.15 0.80 0.75];
-    legend('Voluntary Reference', 'Closed Loop (VDS Feedback)', 'Location', 'northeast');
+    ax.Position = [0.14 0.16 0.78 0.73];
+    legend('Voluntary Reference', 'Closed Loop (VDS Feedback)', 'Location', 'northeast', 'FontSize', 11);
     
     if export
         exportgraphics(gcf, 'graphs/wristReferenceVsVDS.png', 'Resolution', 300, 'Padding', 'figure');
     end
 
-    % =========================================================================
     % FIGURE 4: Power Spectral Density (PSD) Analysis (With vs Without VDS)
-    % =========================================================================
     Fs = 1/dt; % Sampling frequency (40 Hz)
     sig_ref = ReferenceTrajectory(t_graph);
     sig_ol  = OpenLoopTrajectory(t_graph);
@@ -189,6 +201,26 @@ for i = 1:numEpisodes
     [pxx_cl, ~]      = pwelch(sig_cl - mean(sig_cl), [], [], [], Fs);
     [pxx_ref, ~]     = pwelch(sig_ref - mean(sig_ref), [], [], [], Fs);
     
+    % PSD QUANTIFICATION - Peak attenuation + tremor-band power reduction
+    tremorBand = f_psd >= 4 & f_psd <= 8;   % matches xline(4)/xline(8) markers below
+
+    % Peak attenuation at tremor band (dB)
+    peak_ol_dB = max(10*log10(pxx_ol(tremorBand)));
+    peak_cl_dB = max(10*log10(pxx_cl(tremorBand)));
+    peakAtten_dB = peak_ol_dB - peak_cl_dB;
+
+    % Tremor-band power reduction (%)
+    % Integrate PSD (linear scale) over the tremor band using trapz
+    P_ol_band = trapz(f_psd(tremorBand), pxx_ol(tremorBand));
+    P_cl_band = trapz(f_psd(tremorBand), pxx_cl(tremorBand));
+    bandPowerReduction_pct = 100 * (1 - P_cl_band / P_ol_band);
+
+    PeakAtten_results(i) = peakAtten_dB;
+    BandPower_results(i) = bandPowerReduction_pct;
+
+    fprintf('Episode %d/%d - Tremor-band Peak Attenuation: %.2f dB\n', i, numEpisodes, peakAtten_dB);
+    fprintf('Episode %d/%d - Tremor-band Power Reduction: %.2f%%\n', i, numEpisodes, bandPowerReduction_pct);
+    
     figure('Name', 'PSD Analysis: With vs Without VDS Feedback', 'Color', 'w', fig_opts{:}); clf;
     plot(f_psd, 10*log10(pxx_ol), 'Color', [1 0.5 0], 'LineWidth', 2); hold on;
     plot(f_psd, 10*log10(pxx_cl), 'r-', 'LineWidth', 2);
@@ -198,25 +230,26 @@ for i = 1:numEpisodes
     xline(4, 'k:', 'LineWidth', 1.2, 'HandleVisibility', 'off');
     xline(8, 'k:', 'LineWidth', 1.2, 'HandleVisibility', 'off');
     
-    xlabel('Frequency (Hz)');
-    ylabel('Power Spectral Density (dB/Hz)');
-    title('Power Spectral Density (PSD): Without VDS vs With VDS Feedback');
+    xlabel('Frequency (Hz)', 'FontSize', labelFontSize);
+    ylabel('Power Spectral Density (dB/Hz)', 'FontSize', labelFontSize);
+    title('Power Spectral Density (PSD): Without VDS vs With VDS Feedback', 'FontSize', titleFontSize, 'FontWeight', 'bold');
     xlim([0 Fs/2]);
     grid on;
     
     ax = gca;
+    ax.FontSize = axisFontSize;
     ax.Units = 'normalized';
-    ax.Position = [0.12 0.15 0.80 0.75];
-    legend('Without VDS (Open Loop)', 'With VDS (Closed Loop)', 'Voluntary Reference', 'Location', 'northeast');
+    ax.Position = [0.14 0.16 0.78 0.73];
+    legend('Without VDS (Open Loop)', 'With VDS (Closed Loop)', 'Voluntary Reference', ...
+           'Location', 'northeast', 'FontSize', 11);
     
     if export
         exportgraphics(gcf, 'graphs/wristPSD_VDS.png', 'Resolution', 300, 'Padding', 'figure');
     end
-
     drawnow; % Forces plot windows to update live
 end
 
-% --- CALCULATE AGGREGATE STATISTICS ---
+% CALCULATE AGGREGATE STATISTICS
 mean_R = mean(R_results);
 std_R = std(R_results);
 sem = std_R / sqrt(numEpisodes);
@@ -224,7 +257,7 @@ margin_of_error = 1.96 * sem;
 ci_lower = mean_R - margin_of_error;
 ci_upper = mean_R + margin_of_error;
 
-% --- CALCULATE AGGREGATE PHASE LAG STATISTICS ---
+% CALCULATE AGGREGATE PHASE LAG STATISTICS
 mean_PhaseLag = mean(PhaseLag_results);
 std_PhaseLag = std(PhaseLag_results);
 sem_PhaseLag = std_PhaseLag / sqrt(numEpisodes);
@@ -232,7 +265,7 @@ margin_of_error_PhaseLag = 1.96 * sem_PhaseLag;
 ci_lower_PhaseLag = mean_PhaseLag - margin_of_error_PhaseLag;
 ci_upper_PhaseLag = mean_PhaseLag + margin_of_error_PhaseLag;
 
-% --- CALCULATE AGGREGATE PHASE LAG (MS) STATISTICS ---
+% CALCULATE AGGREGATE PHASE LAG (MS) STATISTICS
 mean_PhaseLagMs = mean(PhaseLagMs_results);
 std_PhaseLagMs = std(PhaseLagMs_results);
 sem_PhaseLagMs = std_PhaseLagMs / sqrt(numEpisodes);
@@ -240,7 +273,23 @@ margin_of_error_PhaseLagMs = 1.96 * sem_PhaseLagMs;
 ci_lower_PhaseLagMs = mean_PhaseLagMs - margin_of_error_PhaseLagMs;
 ci_upper_PhaseLagMs = mean_PhaseLagMs + margin_of_error_PhaseLagMs;
 
-% --- PRINT FINAL RUN STATISTICS ---
+% CALCULATE AGGREGATE PSD PEAK ATTENUATION STATISTICS
+mean_PeakAtten = mean(PeakAtten_results);
+std_PeakAtten = std(PeakAtten_results);
+sem_PeakAtten = std_PeakAtten / sqrt(numEpisodes);
+margin_of_error_PeakAtten = 1.96 * sem_PeakAtten;
+ci_lower_PeakAtten = mean_PeakAtten - margin_of_error_PeakAtten;
+ci_upper_PeakAtten = mean_PeakAtten + margin_of_error_PeakAtten;
+
+% CALCULATE AGGREGATE BAND POWER REDUCTION STATISTICS
+mean_BandPower = mean(BandPower_results);
+std_BandPower = std(BandPower_results);
+sem_BandPower = std_BandPower / sqrt(numEpisodes);
+margin_of_error_BandPower = 1.96 * sem_BandPower;
+ci_lower_BandPower = mean_BandPower - margin_of_error_BandPower;
+ci_upper_BandPower = mean_BandPower + margin_of_error_BandPower;
+
+% PRINT FINAL RUN STATISTICS
 fprintf('\n=========================================\n');
 fprintf('         FINAL RUN STATISTICS            \n');
 fprintf('=========================================\n');
@@ -256,9 +305,17 @@ fprintf('-----------------------------------------\n');
 fprintf('Mean Average Phase Lag:    %.2f ms\n', mean_PhaseLagMs);
 fprintf('Standard Deviation:       ±%.2f ms\n', std_PhaseLagMs);
 fprintf('95%% Confidence Interval:   [%.2f ms, %.2f ms]\n', ci_lower_PhaseLagMs, ci_upper_PhaseLagMs);
+fprintf('-----------------------------------------\n');
+fprintf('Mean Tremor-band Peak Attenuation: %.2f dB\n', mean_PeakAtten);
+fprintf('Standard Deviation:                ±%.2f dB\n', std_PeakAtten);
+fprintf('95%% Confidence Interval:            [%.2f dB, %.2f dB]\n', ci_lower_PeakAtten, ci_upper_PeakAtten);
+fprintf('-----------------------------------------\n');
+fprintf('Mean Tremor-band Power Reduction:  %.2f%%\n', mean_BandPower);
+fprintf('Standard Deviation:                ±%.2f%%\n', std_BandPower);
+fprintf('95%% Confidence Interval:            [%.2f%%, %.2f%%]\n', ci_lower_BandPower, ci_upper_BandPower);
 fprintf('=========================================\n');
 
-% --- LOCAL FUNCTIONS ---
+% LOCAL FUNCTIONS
 function [phaseLagDeg, lagTime] = computePhaseLag(refSignal, testSignal, dt, freqHz)
     refSignal  = refSignal(:)  - mean(refSignal);
     testSignal = testSignal(:) - mean(testSignal);
@@ -340,11 +397,11 @@ function ClosedLoopTrajectory = generateTrajectoryVDS(ReferenceTrajectory, Volun
     Kp = p.J * wn^2;
     Kd = 2 * zeta * p.J * wn;
     
-    % --- Initialize Simulink Model ---
+    % Initialize Simulink Model
     modelName = 'filterVDS'; 
     load_system(modelName);
     
-    % --- RUN ONE-SHOT SIMULATION ---
+    % RUN ONE-SHOT SIMULATION
     u_voluntary = VoluntaryTorque(tFine);
     u_tremor = TremorSignal(tFine);
     u_combined = u_voluntary + u_tremor;

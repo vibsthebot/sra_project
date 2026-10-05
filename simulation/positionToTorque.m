@@ -67,6 +67,6 @@ function [tau_total, thetadot, thetaddot] = positionToTorque(t, theta, p)
     
             xlim([t(1) t(end)]);
     
-            exportgraphics(gcf, 'wristTorque.png', 'Resolution', 300, 'Padding', 'figure');
+            exportgraphics(gcf, 'graphs/wristTorque.png', 'Resolution', 300, 'Padding', 'figure');
     end
 end
